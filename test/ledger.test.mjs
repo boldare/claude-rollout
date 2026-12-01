@@ -18,10 +18,7 @@ import {
   postCommand,
   readLedger,
   recheckedFindings,
-  recordAnswers,
-  recordFindings,
   recordProcess,
-  recordVerdict,
   reserveRunName,
   startRun,
   tickNote,
@@ -31,7 +28,7 @@ import {
 } from '../lib/ledger.mjs'
 import { loadManifest } from '../lib/manifest.mjs'
 import { runRecords, runsFromEvents, runsFromLedger } from '../lib/runs.mjs'
-import { stateOf } from '../lib/transitions.ts'
+import { recordAnswers, recordFindings, stateOf } from '../lib/transitions.ts'
 import { liveness, prDetail, readEvents } from '../lib/view.mjs'
 import { at, makeRollout } from './fixtures.mjs'
 
@@ -79,22 +76,6 @@ test('reserveRunName throws when it cannot create the log', () => {
   assert.throws(() => reserveRunName(unusable(), 'A1-01-implement'), /ENOTDIR|EEXIST/)
 })
 
-test('recordVerdict keeps the latest verdict and the last 10', () => {
-  const entry = freshPr()
-
-  for (let i = 1; i <= 12; i += 1) {
-    recordVerdict(entry, { verdict: 'PASS', run: `A1-${i}-verify` })
-  }
-
-  assert.equal(entry.verdicts.length, 10)
-  assert.equal(entry.verdicts[0].run, 'A1-3-verify')
-  assert.deepEqual(entry.verdict, { verdict: 'PASS', run: 'A1-12-verify' })
-
-  const old = { verdict: { verdict: 'FAIL' } }
-  recordVerdict(old, { verdict: 'PASS' })
-  assert.deepEqual(old.verdicts, [{ verdict: 'PASS' }])
-})
-
 test('freshPr has no hold, verdict history, handled feedback, findings or verify criteria', () => {
   assert.equal(freshPr().hold, null)
   assert.deepEqual(freshPr().verdicts, [])
@@ -120,89 +101,6 @@ test('freshPr has no pass of the commands, and an entry from before it opens wit
 })
 
 const FAILED_AT = '2026-09-01T10:00:00.000Z'
-
-test('recordFindings numbers the findings from F1 in order and replaces the earlier ones', () => {
-  const entry = freshPr()
-
-  recordFindings(entry, ['cli.mjs:40 swallows the error.', 'No test covers an empty list.'], FAILED_AT)
-  recordAnswers(entry, [{ id: 'F1', action: 'It is logged at cli.mjs:42.', outcome: 'fixed' }])
-  recordFindings(
-    entry,
-    ['README.md:3 still names the old flag.', 'The retry flag is not documented.', 'a.mjs:9 is unused.'],
-    '2026-09-01T11:00:00.000Z',
-  )
-
-  assert.deepEqual(entry.findings, {
-    at: '2026-09-01T11:00:00.000Z',
-    items: [
-      { id: 'F1', text: 'README.md:3 still names the old flag.', answer: null },
-      { id: 'F2', text: 'The retry flag is not documented.', answer: null },
-      { id: 'F3', text: 'a.mjs:9 is unused.', answer: null },
-    ],
-  })
-
-  recordFindings(entry, [], FAILED_AT)
-
-  assert.deepEqual(entry.findings, { at: FAILED_AT, items: [] })
-})
-
-test('recordFindings: an item gets fromReview only for a string lined up with it', () => {
-  const entry = freshPr()
-  const key = 'review.correctness\nsrc/orders/total.ts\nthe total ignores a refunded line'
-
-  recordFindings(entry, ['own', 'criterion', 'confirmed', 'past the keys'], FAILED_AT, [null, undefined, key])
-
-  assert.deepEqual(entry.findings.items, [
-    { id: 'F1', text: 'own', answer: null },
-    { id: 'F2', text: 'criterion', answer: null },
-    { id: 'F3', text: 'confirmed', answer: null, fromReview: key },
-    { id: 'F4', text: 'past the keys', answer: null },
-  ])
-
-  recordAnswers(entry, [{ id: 'F3', action: 'Skipped a refunded line.', outcome: 'fixed' }])
-
-  assert.deepEqual(entry.findings.items[2], {
-    id: 'F3',
-    text: 'confirmed',
-    answer: { outcome: 'fixed', action: 'Skipped a refunded line.' },
-    fromReview: key,
-  })
-
-  recordFindings(entry, ['own'], FAILED_AT, [])
-
-  assert.deepEqual(entry.findings.items, [{ id: 'F1', text: 'own', answer: null }])
-})
-
-test('recordAnswers: a later answer wins, an answer without a known outcome counts as fixed, unknown ids are ignored', () => {
-  const entry = freshPr()
-
-  recordFindings(entry, ['first', 'second', 'third'], FAILED_AT)
-  recordAnswers(entry, [
-    { id: 'F1', action: 'Not a defect, the brief allows it.', outcome: 'disputed' },
-    { id: 'F2', action: 'Added the test.' },
-    { id: 'F9', action: 'No such finding.', outcome: 'fixed' },
-    { id: 'inline-7', action: 'Renamed it.' },
-    { id: 'F3', action: 'Kept it.', outcome: 'disputed' },
-    { id: 'F3', action: 'Removed it after all.', outcome: 'maybe' },
-  ])
-
-  recordAnswers(entry, [{ id: 'F1', action: 'Fixed in a.mjs:3 after all.', outcome: 'fixed' }])
-  recordAnswers(entry, [])
-
-  assert.deepEqual(entry.findings.items, [
-    { id: 'F1', text: 'first', answer: { outcome: 'fixed', action: 'Fixed in a.mjs:3 after all.' } },
-    { id: 'F2', text: 'second', answer: { outcome: 'fixed', action: 'Added the test.' } },
-    { id: 'F3', text: 'third', answer: { outcome: 'fixed', action: 'Removed it after all.' } },
-  ])
-})
-
-test('recordAnswers does nothing without findings', () => {
-  const entry = freshPr()
-
-  recordAnswers(entry, [{ id: 'F1', action: 'Fixed.', outcome: 'fixed' }])
-
-  assert.equal(entry.findings, null)
-})
 
 test('recheckedFindings: each re-checked id with the text and the answer it was checked against', () => {
   const entry = freshPr()

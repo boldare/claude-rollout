@@ -1,5 +1,5 @@
 import * as transitions from '../transitions.ts'
-import type { PrEntry } from '../transitions.ts'
+import type { EntryView } from '../transitions.ts'
 import type { Hold, IsoTime, Merged, NeedsYouCode, OpenStage } from '../state.ts'
 import { applyNote } from './commands.ts'
 import type { CommandsContext } from './commands.ts'
@@ -56,14 +56,8 @@ interface FeedbackItem {
   hunk?: string | null
 }
 
-// The fields of an entry this module reads beside the ones transitions.ts types.
-export type SyncEntry = PrEntry & {
-  author?: string | null
-  stageLabels?: string[]
-  feedbackSeen?: string[]
-  feedbackInFix?: { id: string; commentId: number | string | null; body: string }[]
-  feedbackWaiting?: boolean
-}
+// Only lib/transitions.ts writes an entry. This module changes one through its transitions.
+export type SyncEntry = EntryView
 
 interface SyncLedger {
   data: { hold: Hold | null; lastMerge?: { id: string; sha: string; at: IsoTime } | null }
@@ -99,7 +93,7 @@ export interface SyncContext {
 
 // What reverify reads, so the gate can call it with its own context.
 interface ReverifyContext {
-  ledger: { prs: Record<string, PrEntry> }
+  ledger: { prs: Record<string, EntryView> }
   say: Say
   now: () => IsoTime
 }
@@ -108,7 +102,7 @@ function listed(list: readonly string[], value: string): boolean {
   return list.includes(value)
 }
 
-function isClosed(entry: PrEntry): boolean {
+function isClosed(entry: EntryView): boolean {
   return entry.status?.kind === 'needs-you' && entry.status.code === 'closed'
 }
 

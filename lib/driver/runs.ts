@@ -1,18 +1,23 @@
 import * as transitions from '../transitions.ts'
-import type { PrEntry } from '../transitions.ts'
+import type { EntryView } from '../transitions.ts'
 import { matchKey, sentCandidates } from '../review.ts'
 import type {
   BudgetRole,
   CandidateAnswer,
+  CommandRecord,
+  DeepReadonly,
   Finding,
   Head,
   Hold,
   IsoTime,
   QuestionKind,
+  ReadyReport,
+  RecheckResult,
   ReviewMemory,
   Role,
   RunningCode,
   SentCandidate,
+  VerdictRecord,
 } from '../state.ts'
 import { applyNote } from './commands.ts'
 import type { CommandsContext } from './commands.ts'
@@ -58,32 +63,15 @@ export interface RunManifest {
 }
 
 // What an agent reported, by the schema of its role.
-interface Blocked {
-  kind: QuestionKind
-  question: string
-  evidence: string
-}
-
 interface Addressed {
   id: string
   action: string
   outcome?: string
 }
 
-export interface ReadyReport {
-  status: 'READY' | 'BLOCKED'
-  pr?: number
-  headSha?: string
-  summary: string
-  blocked?: Blocked
-  addressed?: Addressed[]
-  deviations?: unknown[]
-  gates?: unknown[]
-}
-
 interface Recheck {
   id: string
-  status: string
+  status: RecheckResult
   evidence: string
 }
 
@@ -91,7 +79,7 @@ interface Verdict {
   verdict: 'PASS' | 'FAIL'
   sha: string
   summary?: string
-  checklist?: unknown[]
+  checklist?: VerdictRecord['checklist']
   blocking?: string[]
   nonBlocking?: string[]
   recheck?: Recheck[]
@@ -179,13 +167,6 @@ interface CommandStep {
   level: 'required' | 'recommended'
 }
 
-interface CommandRecord extends CommandStep {
-  result: 'pass' | 'fail'
-  summary: string
-  tail: string
-  changes: string[]
-}
-
 // The commands of one pre-verify job, captured at its start.
 export interface CommandsJob {
   sha: string
@@ -222,16 +203,11 @@ interface BriefOutcome {
   failedRecommended: unknown[]
 }
 
-interface CriterionResult {
-  id: string
-  level: string
-  result: string
-  evidence: string
-}
+type JudgedCriterion = NonNullable<VerdictRecord['criteria']>[number]
 
 interface CriteriaOutcome {
-  results: CriterionResult[]
-  failedRequired: CriterionResult[]
+  results: JudgedCriterion[]
+  failedRequired: JudgedCriterion[]
   findings: string[]
 }
 
@@ -239,12 +215,6 @@ interface CandidatesOutcome {
   results: CandidateAnswer[]
   confirmed: CandidateAnswer[]
   findings: { text: string; key: string }[]
-}
-
-interface FeedbackItem {
-  id: string
-  commentId: number | string | null
-  body: string
 }
 
 // A run as the ledger records it, as far as this module reads it.
@@ -257,22 +227,8 @@ interface StoredRun {
   error: string | null
 }
 
-// The fields of an entry this module reads beside the ones transitions.ts types.
-export type RunEntry = PrEntry & {
-  costUsd: number
-  modelRaised?: boolean
-  briefDrift?: { id: string; sha: string }[]
-  findings: { at: IsoTime; items: Finding[] } | null
-  ready: ReadyReport | null
-  author?: string | null
-  feedbackInFix?: FeedbackItem[]
-  feedbackHandled?: unknown[]
-  verifyCriteria?: unknown[] | null
-  preVerify?: { sha: string; at: IsoTime; results: CommandRecord[] } | null
-  preVerifyCleanup?: string | null
-  // A verdict from before the external review has no external.
-  verdicts?: { external?: Pick<CandidateAnswer, 'key' | 'file'>[] }[]
-}
+// Only lib/transitions.ts writes an entry. This module changes one through its transitions.
+export type RunEntry = EntryView
 
 interface RunLedger {
   data: { hold: Hold | null; runs?: Record<string, StoredRun> }
@@ -355,8 +311,8 @@ export interface RunsContext {
     briefReviewPrompt: (manifest: RunManifest, pr: RunPr, entry: RunEntry, draft: string, heads: Head[], gates: BriefGates) => string
     briefReviewNotes: (notes: string, failed: unknown[]) => string
     delegatePrompt: (manifest: RunManifest, pr: RunPr, entry: RunEntry) => string
-    findingsNote: (items: Finding[], checklist: unknown[] | undefined, leftovers: string) => string
-    preVerifyNote: (sha: string, failed: CommandRecord[], report: ReadyReport | null) => string
+    findingsNote: (items: readonly DeepReadonly<Finding>[], checklist: VerdictRecord['checklist'], leftovers: string) => string
+    preVerifyNote: (sha: string, failed: CommandRecord[], report: DeepReadonly<ReadyReport> | null) => string
   }
 
   worktree: {
@@ -372,17 +328,14 @@ export interface RunsContext {
     reserveRunName: (manifest: RunManifest, base: string) => string
     startRun: (data: RunLedger['data'], start: RunStart) => void
     endRun: (data: RunLedger['data'], run: { id: string; role: Role; step?: BriefStep; sha?: string | null }, detail: DoneDetail) => void
-    recordAnswers: (entry: RunEntry, addressed: Addressed[]) => void
-    recordVerdict: (entry: RunEntry, verdict: object) => void
-    recordFindings: (entry: RunEntry, blocking: string[], at: IsoTime, fromReview?: (string | null)[]) => void
-    recheckedFindings: (entry: RunEntry, recheck: Recheck[]) => unknown[]
+    recheckedFindings: (entry: RunEntry, recheck: Recheck[]) => NonNullable<VerdictRecord['recheck']>
   }
 
   checks: {
     briefGates: (config: BriefGateConfig) => BriefGates
     briefOutcome: (gates: BriefGates, report: BriefReport) => BriefOutcome
     commandResult: (step: CommandStep, run: CommandRun, tree: Tree, sha: string) => CommandRecord
-    criteriaOutcome: (sent: unknown[], reported: unknown[]) => CriteriaOutcome
+    criteriaOutcome: (sent: readonly unknown[], reported: unknown[]) => CriteriaOutcome
     candidatesOutcome: (sent: SentCandidate[], reported: unknown[]) => CandidatesOutcome
     preVerifyOutcome: (results: CommandRecord[]) => { failedRequired: CommandRecord[]; reason: string | null }
   }
@@ -427,7 +380,10 @@ export function doneDetail(role: Role, run: string, result: AgentResult<Headline
 
 // The dependencies a brief was written ahead of that merged with another
 // patch than the one the brief saw, or with none the ledger knows.
-export function briefDrift(heads: Head[] | null | undefined, entries: Record<string, { verified?: { patchId?: string | null } | null }>) {
+export function briefDrift(
+  heads: readonly Head[] | null | undefined,
+  entries: Record<string, { verified?: { patchId?: string | null } | null }>,
+) {
   return (heads ?? [])
     .filter((head) => !head.patchId || entries[head.id]?.verified?.patchId !== head.patchId)
     .map((head) => ({ id: head.id, sha: head.sha }))
@@ -453,7 +409,7 @@ function ownCost<Report>(entry: RunEntry, role: Role, resume: boolean, result: A
   const earlier = entry.sessionCostUsd
 
   if (role !== 'verify' && reported > 0) {
-    entry.sessionCostUsd = reported
+    transitions.sessionCostReported(entry, reported)
   }
 
   if (!resume) {
@@ -466,7 +422,7 @@ function ownCost<Report>(entry: RunEntry, role: Role, resume: boolean, result: A
 }
 
 function addCost(entry: RunEntry, result: AgentResult<unknown>): void {
-  entry.costUsd = Number((entry.costUsd + (result.costUsd ?? 0)).toFixed(4))
+  transitions.runCost(entry, result.costUsd ?? 0)
 }
 
 // The whole summary, then as much of the end of the output as fits.
@@ -483,7 +439,7 @@ function commandEvidence(record: CommandRecord): string {
 
 // The current findings the implementer disputed and the verifier still finds
 // open. A finding the re-check leaves out is not upheld.
-function upheldDisputes(entry: RunEntry, recheck: Recheck[]): Finding[] {
+function upheldDisputes(entry: RunEntry, recheck: Recheck[]): DeepReadonly<Finding>[] {
   return (entry.findings?.items ?? []).filter(
     (item) => item.answer?.outcome === 'disputed' && recheck.some((check) => check.id === item.id && check.status === 'open'),
   )
@@ -491,7 +447,7 @@ function upheldDisputes(entry: RunEntry, recheck: Recheck[]): Finding[] {
 
 // The next FAIL renumbers the findings, so the text names the dispute by its
 // words too. Only the first one's text and reason fit.
-function disputeText(context: RunsContext, upheld: Finding[]): string {
+function disputeText(context: RunsContext, upheld: DeepReadonly<Finding>[]): string {
   const [first] = upheld
   const intro = `the verifier still finds ${upheld.map((item) => item.id).join(', ')} open, which the implementer disputed`
   const finding = upheld.length === 1 ? [`${intro}: ${first.text}`] : [intro, `${first.id}: ${first.text}`]
@@ -499,23 +455,12 @@ function disputeText(context: RunsContext, upheld: Finding[]): string {
   return context.sentences(...finding, `The implementer: ${first.answer?.action ?? ''}`).slice(0, 1000)
 }
 
-// Every note reaches an agent through the next brief, implement or fix run:
-// as pendingNote, the fix note or a brief answer. An agent at work never
-// reads one. Records from older ledgers have no `run` and stay that way.
-function stampNotes(entry: RunEntry, run: string): void {
-  for (const record of entry.noteHistory ?? []) {
-    if (record.run === null) {
-      record.run = run
-    }
-  }
-}
-
 // A PR's model.implement runs its implement and fix runs until one of them
 // also raises the effort: a second implement attempt or a third fix. That
 // run and every later one go to the rollout's model, also after rollout
 // retry, because the PR proved too hard for the first.
 function implementerModel(context: RunsContext, pr: RunPr, entry: RunEntry, raised: boolean): string {
-  entry.modelRaised = entry.modelRaised || raised
+  transitions.implementerModelChosen(entry, raised)
 
   return entry.modelRaised ? context.manifest.model : pr.model.implement
 }
@@ -624,7 +569,7 @@ export function launch(context: RunsContext, pr: RunPr, role: BudgetRole, { reas
     return
   }
 
-  entry.attempts[role] += 1
+  transitions.attemptTaken(entry, role)
 
   let prompt: string
   let effort: Effort
@@ -634,14 +579,13 @@ export function launch(context: RunsContext, pr: RunPr, role: BudgetRole, { reas
 
   if (role === 'implement') {
     sessionId = context.randomUUID()
-    entry.sessionId = sessionId
-    entry.sessionCostUsd = 0
+    transitions.sessionStarted(entry, sessionId)
     effort = context.raiseEffort(pr.effort.implement, entry.attempts.implement - 1)
     model = implementerModel(context, pr, entry, entry.attempts.implement > 1)
-    entry.briefDrift = briefDrift(entry.briefHeads, ledger.prs)
+    transitions.briefDriftRead(entry, briefDrift(entry.briefHeads, ledger.prs))
     prompt = prompts.implementPrompt(manifest, pr, entry)
     // A pending note is already in noteHistory, which the prompt lists.
-    entry.pendingNote = null
+    transitions.noteTaken(entry)
   } else if (role === 'fix') {
     const text = [note, entry.pendingNote].filter(Boolean).join('\n\n')
     const previous = previousRun(context, pr, entry)
@@ -655,12 +599,11 @@ export function launch(context: RunsContext, pr: RunPr, role: BudgetRole, { reas
       prompt = prompts.fixPrompt(manifest, pr, entry, { reason, note: text, head: entry.claimedSha, previous })
     } else {
       sessionId = context.randomUUID()
-      entry.sessionId = sessionId
-      entry.sessionCostUsd = 0
+      transitions.sessionStarted(entry, sessionId)
       prompt = prompts.resumeFreshPrompt(manifest, pr, entry, { reason, note: text, previous })
     }
 
-    entry.pendingNote = null
+    transitions.noteTaken(entry)
   } else {
     sessionId = context.randomUUID()
     effort = pr.effort.verify
@@ -675,7 +618,7 @@ export function launch(context: RunsContext, pr: RunPr, role: BudgetRole, { reas
   transitions.runName(entry, run)
 
   if (role !== 'verify') {
-    stampNotes(entry, run)
+    transitions.notesRead(entry, run)
   }
 
   say(pr.id, `${role}-start`, { run, log: `logs/${run}.jsonl`, effort, model, resume, reason })
@@ -697,7 +640,7 @@ export function launch(context: RunsContext, pr: RunPr, role: BudgetRole, { reas
 
       if (agentAtWork(ledger.prs[pr.id])) {
         transitions.runFailed(ledger.prs[pr.id], role, now())
-        ledger.prs[pr.id].lastError = String(error)
+        transitions.jobThrew(ledger.prs[pr.id], String(error))
       }
     },
   )
@@ -724,13 +667,9 @@ function launchBrief(context: RunsContext, pr: RunPr): void {
     return
   }
 
-  entry.attempts.brief += 1
+  transitions.attemptTaken(entry, 'brief')
   transitions.runStarted(entry, 'brief', { at: now() })
-
-  if (entry.pendingNote) {
-    entry.briefAnswers = [...(entry.briefAnswers ?? []), { question: null, answer: entry.pendingNote }]
-    entry.pendingNote = null
-  }
+  transitions.noteToBrief(entry)
 
   const effort = pr.effort.brief
   const model = manifest.model
@@ -772,7 +711,7 @@ function launchBrief(context: RunsContext, pr: RunPr): void {
 
   const writeRun = startStep('write')
   transitions.runName(entry, writeRun)
-  stampNotes(entry, writeRun)
+  transitions.notesRead(entry, writeRun)
 
   async function write(): Promise<AgentResult<BriefReport>> {
     let cwd = ''
@@ -955,7 +894,7 @@ export function launchDelegate(context: RunsContext, pr: RunPr): void {
   const effort = policy.effort
   const model = manifest.model
 
-  entry.delegate.runs += 1
+  transitions.delegateRunStarted(entry)
 
   const run = records.reserveRunName(manifest, `${pr.id}-${String(entry.delegate.runs).padStart(2, '0')}-delegate`)
 
@@ -1019,7 +958,7 @@ export async function onDelegateDone(
   }
 
   if (result.stopped) {
-    entry.delegate.runs = Math.max(0, entry.delegate.runs - 1)
+    transitions.delegateRunRefunded(entry)
 
     if (delegating(entry, run)) {
       transitions.delegateReturned(entry, { outcome: null, reason: '', at: now() })
@@ -1028,7 +967,7 @@ export async function onDelegateDone(
     return
   }
 
-  entry.delegate.lastQuestion = question
+  transitions.delegateAsked(entry, question)
 
   const out: Partial<DelegateReport> = result.output ?? {}
   const report = {
@@ -1039,7 +978,7 @@ export async function onDelegateDone(
 
   function recordAnswer(decision: string, fields = {}): void {
     const answer = { at: now(), kind: blocked.kind, question: blocked.question ?? '', decision, ...report, ...fields, run }
-    entry.delegate.answers = [...entry.delegate.answers, answer].slice(-20)
+    transitions.delegateAnswered(entry, answer)
   }
 
   // A maintainer's note applied while the delegate ran. The note wins.
@@ -1051,14 +990,14 @@ export async function onDelegateDone(
 
   if (!result.ok) {
     recordAnswer('failed', { reasoning: result.error ?? '' })
-    entry.lastError = result.error ?? null
+    transitions.runErred(entry, result.error ?? null)
     backOff(context, entry, result)
     escalateFromDelegate(context, pr, blocked, run, `the run failed: ${result.error}`)
     transitions.delegateReturned(entry, { outcome: 'failed', reason: result.error ?? '', at: now() })
     return
   }
 
-  entry.failStreak = 0
+  transitions.runSucceeded(entry)
 
   const answer = report.answer.trim()
 
@@ -1103,7 +1042,7 @@ function escalateFromDelegate({ say, sentences }: RunsContext, pr: RunPr, blocke
 
 function failed(context: RunsContext, pr: RunPr, role: BudgetRole, result: AgentResult<unknown>): void {
   const entry = context.ledger.prs[pr.id]
-  entry.lastError = result.error ?? null
+  transitions.runErred(entry, result.error ?? null)
 
   // Runs that did no work (a stop, an outage, a quota wall) give their
   // attempt back, a bounded number of times; every failure backs off.
@@ -1116,8 +1055,7 @@ function failed(context: RunsContext, pr: RunPr, role: BudgetRole, result: Agent
   backOff(context, entry, result)
 
   if (role !== 'verify' && result.sessionMissing) {
-    entry.sessionId = null
-    entry.sessionCostUsd = 0
+    transitions.sessionLost(entry)
   }
 
   transitions.runFailed(entry, role, context.now())
@@ -1146,8 +1084,7 @@ function backOff(context: RunsContext, entry: RunEntry, result: Pick<AgentResult
   }
 
   if (!result.stopped) {
-    entry.failStreak = (entry.failStreak ?? 0) + 1
-    entry.retryAfter = new Date(Date.parse(context.now()) + Math.min(2 ** entry.failStreak, 30) * 60_000).toISOString()
+    transitions.backedOff(entry, context.now())
   }
 }
 
@@ -1207,7 +1144,7 @@ export async function onDone(
     return
   }
 
-  entry.failStreak = 0
+  transitions.runSucceeded(entry)
 
   // The role picks the schema the agent reported in.
   if (role === 'verify') {
@@ -1217,7 +1154,7 @@ export async function onDone(
 
   const out = result.output as ReadyReport
 
-  entry.ready = out
+  transitions.reported(entry, out)
 
   if (out.status === 'BLOCKED') {
     const blocked = { ...(out.blocked ?? { kind: 'unknown' as const, question: out.summary, evidence: '' }), run }
@@ -1239,8 +1176,8 @@ export async function onDone(
     await claimReport(context, pr, entry, out)
   } catch (error) {
     transitions.reportWaits(entry, now())
-    entry.lastError = String(errorMessage(error)).slice(0, 1000)
-    say(pr.id, 'report-unchecked', { error: entry.lastError.slice(0, 300) })
+    transitions.reportCheckFailed(entry, String(errorMessage(error)).slice(0, 1000))
+    say(pr.id, 'report-unchecked', { error: (entry.lastError ?? '').slice(0, 300) })
   }
 }
 
@@ -1254,12 +1191,12 @@ function noteFirst(context: RunsContext, pr: RunPr, entry: RunEntry): void {
 
 // Claimed or sent to a fix, the report is used up. entry.ready keeps the last
 // report of every PR, so a stale 'report' role would claim it again.
-export async function claimReport(context: RunsContext, pr: RunPr, entry: RunEntry, out: ReadyReport): Promise<void> {
+export async function claimReport(context: RunsContext, pr: RunPr, entry: RunEntry, out: DeepReadonly<ReadyReport>): Promise<void> {
   const { say } = context
 
   // Before the check, so a report it sends back or one parked for a later
   // tick still answers the findings.
-  context.records.recordAnswers(entry, out.addressed ?? [])
+  transitions.recordAnswers(entry, out.addressed ?? [])
 
   const problem = await checkReport(context, pr, out)
   transitions.reportUsed(entry)
@@ -1281,7 +1218,7 @@ export async function claimReport(context: RunsContext, pr: RunPr, entry: RunEnt
 // PR read answers 404 and the repository still reads (gh.prNotFound). Any
 // other error is thrown, a 404 for both included: a token that lost access
 // to a private repo gets one for each.
-async function checkReport(context: RunsContext, pr: RunPr, out: ReadyReport): Promise<string | null> {
+async function checkReport(context: RunsContext, pr: RunPr, out: DeepReadonly<ReadyReport>): Promise<string | null> {
   const { manifest, github } = context
 
   if (!out.pr || !out.headSha) {
@@ -1307,7 +1244,13 @@ async function checkReport(context: RunsContext, pr: RunPr, out: ReadyReport): P
 
 // After a fix that answered review comments: reply in each inline thread
 // and summarize the rest, as the agents' account.
-async function answerFeedback(context: RunsContext, pr: RunPr, entry: RunEntry, headSha: string, addressed: Addressed[]): Promise<void> {
+async function answerFeedback(
+  context: RunsContext,
+  pr: RunPr,
+  entry: RunEntry,
+  headSha: string,
+  addressed: readonly Addressed[],
+): Promise<void> {
   const { manifest, github, say } = context
   const pending = entry.feedbackInFix ?? []
 
@@ -1345,8 +1288,7 @@ async function answerFeedback(context: RunsContext, pr: RunPr, entry: RunEntry, 
     at: context.now(),
   }))
 
-  entry.feedbackHandled = [...(entry.feedbackHandled ?? []), ...handled].slice(-50)
-  entry.feedbackInFix = []
+  transitions.feedbackAnswered(entry, handled)
   say(pr.id, 'review-answered', { comments: pending.length })
 }
 
@@ -1396,7 +1338,7 @@ async function verified(context: RunsContext, pr: RunPr, entry: RunEntry, out: V
   // A verifier that changed the tree or read another SHA says nothing about the files at this head.
   const refuted = !touched && out.sha === sha ? await refutations(context, entry, external.results, out.recheck ?? [], { sha, run }) : []
 
-  records.recordVerdict(entry, { ...judged, recheck: records.recheckedFindings(entry, out.recheck ?? []), at: now(), run })
+  transitions.recordVerdict(entry, { ...judged, recheck: records.recheckedFindings(entry, out.recheck ?? []), at: now(), run })
   transitions.candidatesSent(entry, sentKeys)
   transitions.candidatesRefuted(entry, refuted)
 
@@ -1520,7 +1462,7 @@ function rejected(
   const { say, now } = context
   const upheld = upheldDisputes(entry, out.recheck ?? [])
 
-  context.records.recordFindings(entry, out.blocking, now(), fromReview)
+  transitions.recordFindings(entry, out.blocking, now(), fromReview)
 
   const note = context.prompts.findingsNote(entry.findings?.items ?? [], out.checklist, leftovers)
 
@@ -1579,8 +1521,7 @@ export function launchPreVerify(context: RunsContext, pr: RunPr, job: CommandsJo
   // Saved before any command runs: if the job is cut short, the ledger alone
   // tells the next advance, also after a restart, that what the commands
   // left is the driver's own and not the implementer's.
-  ledger.prs[pr.id].preVerifyCleanup = job.sha
-  transitions.setStatus(ledger.prs[pr.id], 'pre-verify', { kind: 'running', code: 'commands', sha: job.sha }, context.now())
+  transitions.commandsStarted(ledger.prs[pr.id], { sha: job.sha, at: context.now() })
   ledger.save()
   context.running.set(pr.id, 'gate')
 
@@ -1592,7 +1533,7 @@ export function launchPreVerify(context: RunsContext, pr: RunPr, job: CommandsJo
       const entry = ledger.prs[pr.id]
 
       say(pr.id, 'on-done-error', { error: String(error).slice(0, 300) })
-      entry.lastError = String(errorMessage(error)).slice(0, 1000)
+      transitions.jobThrew(entry, String(errorMessage(error)).slice(0, 1000))
       backOff(context, entry, {})
       transitions.commandsEnded(entry, context.now())
     },
@@ -1647,7 +1588,7 @@ async function cleanUpCommands(context: RunsContext, pr: RunPr, sha: string): Pr
     context.localConfigRemoved(pr, await worktree.resetWorktree(manifest, pr, sha))
   }
 
-  context.ledger.prs[pr.id].preVerifyCleanup = null
+  transitions.commandsCleaned(context.ledger.prs[pr.id])
 }
 
 // A job that a stop, a crash or an error cut short left its cleanup to the
@@ -1655,7 +1596,7 @@ async function cleanUpCommands(context: RunsContext, pr: RunPr, sha: string): Pr
 // worktree. A worktree that is gone, as after a merge, needs none.
 export async function owedCleanup(context: RunsContext, pr: RunPr, entry: RunEntry): Promise<void> {
   if (!context.files.existsSync(context.worktree.worktreePath(context.manifest, pr))) {
-    entry.preVerifyCleanup = null
+    transitions.commandsCleaned(entry)
     return
   }
 
@@ -1678,7 +1619,7 @@ async function onPreVerifyDone(context: RunsContext, pr: RunPr, { sha, key }: Co
     return
   }
 
-  entry.preVerify = { sha, at: now(), results: outcome.results }
+  transitions.commandsRan(entry, { sha, at: now(), results: outcome.results })
 
   for (const record of outcome.results) {
     context.gateCheck(pr, entry, {

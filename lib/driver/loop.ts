@@ -1,8 +1,8 @@
 import * as transitions from '../transitions.ts'
-import type { PrEntry, StoredRun } from '../transitions.ts'
+import type { EntryView, StoredRun } from '../transitions.ts'
 import type { Head, Hold, IsoTime, OpenStage, RunRecord, WaitingOf } from '../state.ts'
 import { traceBody, traceDigest, traceOf } from '../trace.ts'
-import type { TraceEntry, TraceManifest } from '../trace.ts'
+import type { TraceManifest } from '../trace.ts'
 import { checkClaim } from './claims.ts'
 import type { ClaimPr, ClaimsContext } from './claims.ts'
 import { applyCommands } from './commands.ts'
@@ -73,13 +73,8 @@ export interface LoopManifest {
   }
 }
 
-// The fields of an entry this module reads beside the ones runs.ts types.
-// The trace reads every member of a verdict, where runs.ts types only its external.
-type LoopEntry = RunEntry &
-  Pick<TraceEntry, 'verdicts'> & {
-    stageLabels?: string[]
-    stageLabelError?: string | null
-  }
+// Only lib/transitions.ts writes an entry. This module changes one through its transitions.
+type LoopEntry = RunEntry
 
 // The start of an outage, kept in the ledger so its clock survives a restart.
 interface Outage {
@@ -169,7 +164,7 @@ export interface LoopContext {
   tickNote: (stats: TickStats) => string
   sleptMs: (gapMs: number, intervalMs: number) => number
   stageLabels: (entry: LoopEntry) => string[]
-  labelChanges: (current: string[], wanted: string[]) => { add: string[]; remove: string[] }
+  labelChanges: (current: readonly string[], wanted: string[]) => { add: string[]; remove: string[] }
   runtimeSummary: (manifest: LoopManifest) => object
 
   github: {
@@ -202,7 +197,7 @@ function minutesSince(iso: IsoTime | null | undefined): number {
   return iso ? (Date.now() - Date.parse(iso)) / 60_000 : Infinity
 }
 
-function statusKey(entry: PrEntry): string {
+function statusKey(entry: EntryView): string {
   return JSON.stringify(transitions.statusDetail(entry))
 }
 
@@ -226,7 +221,7 @@ export function freshState({ manifest, ledger }: Pick<LoopContext, 'manifest' | 
   }
 }
 
-export function delegateAllowed(manifest: Pick<LoopManifest, 'policy'>, entry: PrEntry, questionHash: QuestionHash): boolean {
+export function delegateAllowed(manifest: Pick<LoopManifest, 'policy'>, entry: EntryView, questionHash: QuestionHash): boolean {
   const policy = manifest.policy.delegate
   const question = transitions.statusQuestion(entry.status)
 
@@ -240,7 +235,7 @@ export function delegateAllowed(manifest: Pick<LoopManifest, 'policy'>, entry: P
 }
 
 // A question the delegate takes notifies once, through its answer or escalation.
-export function delegateTakes(manifest: Pick<LoopManifest, 'policy'>, entry: PrEntry, questionHash: QuestionHash): boolean {
+export function delegateTakes(manifest: Pick<LoopManifest, 'policy'>, entry: EntryView, questionHash: QuestionHash): boolean {
   const policy = manifest.policy.delegate
 
   if (!policy || !delegateAllowed(manifest, entry, questionHash)) {
@@ -337,7 +332,7 @@ function askDelegate(context: LoopContext, pr: LoopPr, entry: LoopEntry): void {
 
   if (entry.delegate.runs >= policy.maxPerPr) {
     if (!entry.delegate.limitNotified) {
-      entry.delegate.limitNotified = true
+      transitions.delegateLimitNotified(entry)
       say(
         pr.id,
         'delegate-limit',
@@ -546,14 +541,13 @@ export async function guarded(context: LoopContext, pr: { id: string }, task: ()
       return false
     }
 
-    if (!state.erredThisTick.has(pr.id)) {
-      state.erredThisTick.add(pr.id)
-      entry.tickErrors = (entry.tickErrors ?? 0) + 1
-    }
+    const first = !state.erredThisTick.has(pr.id)
+
+    state.erredThisTick.add(pr.id)
 
     const lastError = messageOf(error).slice(0, 1000)
 
-    entry.lastError = lastError
+    transitions.tickFailed(entry, { error: lastError, first })
     say(pr.id, 'error', { error: lastError.slice(0, 300), count: entry.tickErrors })
 
     // sync still runs for a PR on an escalation. If it keeps failing, that must
@@ -758,10 +752,9 @@ async function syncStageLabels(context: LoopContext, pr: LoopPr): Promise<void> 
 
   try {
     await context.github.setStageLabels(manifest, entry.pr, changes)
-    entry.stageLabels = wanted
-    entry.stageLabelError = null
+    transitions.labelsWritten(entry, wanted)
   } catch (error) {
-    entry.stageLabelError = messageOf(error).slice(0, 300)
+    transitions.labelsFailed(entry, messageOf(error).slice(0, 300))
   }
 }
 
@@ -905,7 +898,7 @@ export async function tick(context: LoopContext): Promise<void> {
     // steps, or never reached GitHub.
     for (const pr of manifest.prs) {
       if (!state.erredThisTick.has(pr.id) && !state.unavailableThisTick.has(pr.id)) {
-        ledger.prs[pr.id].tickErrors = 0
+        transitions.tickPassed(ledger.prs[pr.id])
       }
     }
 

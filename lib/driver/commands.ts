@@ -7,6 +7,7 @@ import type {
   CommandEffect,
   CommandName,
   CommitStamp,
+  DeepReadonly,
   Drop,
   Fix,
   GitHubLogin,
@@ -20,7 +21,7 @@ import type {
   Subset,
 } from '../state.ts'
 import * as transitions from '../transitions.ts'
-import type { PrEntry, StoredNote } from '../transitions.ts'
+import type { EntryView, StoredNote } from '../transitions.ts'
 
 // The maintainer's commands from the inbox: approve, note, retry, hold and
 // release. retry, note and approve each follow one table keyed by the PR's
@@ -34,12 +35,12 @@ const AT_WORK = 'an agent is working on this PR'
 const STALE_APPROVAL = 'it names a different head than the one verified now; look at the card again'
 // What only the maintainer's words answer, which retry cannot give.
 const WAITS_FOR_WORDS = ['brief-questions', 'decision', 'dispute'] as const satisfies readonly NeedsYouCode[]
-const NOTES_KEPT = 20
 
 type ScopedCommand = (typeof SCOPED_COMMANDS)[number]
 type Author = NoteRecord['by']
 type Answered = Pick<StoredNote, 'kind' | 'question'>
 type Refusal = Extract<CommandEffect, { applies: false }>
+type Applied = Extract<CommandEffect, { applies: true }>
 // The PR's stage and status when the event is written.
 type StatusDetail = ReturnType<typeof transitions.statusDetail>
 // What holds a PR's place in the driver's `running`: the role of its run, or
@@ -79,13 +80,13 @@ type Say = <Kind extends keyof CommandEvents>(id: string, kind: Kind, detail: Co
 // The context lib/driver.mjs builds once. Its manifest and ledger are the driver's own objects.
 export interface CommandsContext {
   manifest: { all: { id: string }[]; policy: { attempts: Record<BudgetRole, number>; mergeDelaySeconds: number } }
-  ledger: { data: { hold: Hold | null }; prs: Record<string, PrEntry> }
+  ledger: { data: { hold: Hold | null }; prs: Record<string, EntryView> }
   running: Map<string, Job>
   say: Say
   now: () => IsoTime
   inbox: () => unknown[]
   briefWritten: (id: string) => boolean
-  approveRefusal: (entry: PrEntry) => string | null
+  approveRefusal: (entry: EntryView) => string | null
   // The driver's login once GitHub told it, or null.
   login: () => GitHubLogin | null
 }
@@ -97,7 +98,7 @@ export interface EffectFacts {
   briefWritten: boolean
   limits: Record<BudgetRole, number>
   mergeDelaySeconds: number
-  approveRefusal: (entry: PrEntry) => string | null
+  approveRefusal: (entry: EntryView) => string | null
 }
 
 // An approve names the verified head and patch, and the time it was posted. A note brings its text.
@@ -109,7 +110,8 @@ export interface EffectCommand extends Partial<CommitStamp> {
 }
 
 // With the fix after the row: a waiting status carries no fix reason, and the preview prints it.
-export type Effect = Refusal | (Extract<CommandEffect, { applies: true }> & { fix: Fix | null })
+// The status and the fix are the entry's own, so they stay read-only.
+export type Effect = Refusal | (Omit<Applied, 'status'> & { status: DeepReadonly<Status> | null; fix: DeepReadonly<Fix> | null })
 
 // An inbox command once its shape is checked. hold and release name a PR, or all of them.
 type InboxCommand = { cmd: ScopedCommand; all: true } | { cmd: ScopedCommand; id: string } | EffectCommand
@@ -133,8 +135,8 @@ interface RowInput extends EffectFacts {
 }
 
 interface Table {
-  refusal: (entry: PrEntry, input: RowInput, command: EffectCommand) => Refusal | null
-  apply: (entry: PrEntry, input: RowInput, command: EffectCommand) => void
+  refusal: (entry: EntryView, input: RowInput, command: EffectCommand) => Refusal | null
+  apply: (entry: EntryView, input: RowInput, command: EffectCommand) => void
   refused: (input: RowInput, refusal: Refusal, command: EffectCommand) => void
 }
 
@@ -421,7 +423,7 @@ function applyTable(context: CommandsContext, table: Table, command: EffectComma
 }
 
 // A waiting PR under a hold shows held, the rollout's scope over its own, as the tick writes it.
-function holdShows(entry: PrEntry, { hold, at }: RowInput): void {
+function holdShows(entry: EntryView, { hold, at }: RowInput): void {
   if (hold) {
     transitions.heldStatus(entry, 'rollout', at)
   } else if (entry.hold) {
@@ -432,7 +434,7 @@ function holdShows(entry: PrEntry, { hold, at }: RowInput): void {
 // What the command would do to the PR, from a copy of its entry. The driver
 // applies the same rows to the live entry.
 export function commandEffect(
-  ledger: { prs: Record<string, PrEntry>; hold?: Hold | null },
+  ledger: { prs: Record<string, EntryView>; hold?: Hold | null },
   command: EffectCommand,
   facts: EffectFacts,
 ): Effect {
@@ -483,7 +485,7 @@ export function commandEffect(
 
 // A brief written by hand moves a PR on: its rows are implement's. Questions
 // to the brief writer stay on brief.
-function rowStage(entry: PrEntry, input: RowInput): OpenStage {
+function rowStage(entry: EntryView, input: RowInput): OpenStage {
   const stage = entry.stage === 'merged' ? 'merge' : entry.stage
 
   if (stage === 'brief' && input.briefWritten && entry.status?.code !== 'brief-questions') {
@@ -497,7 +499,7 @@ function rejected({ id, say }: RowInput, { reason, instead }: Refusal, command: 
   say(id, 'command-rejected', { command: command.cmd, reason: instead ? `${reason}: ${instead}` : reason })
 }
 
-function retryRefusal(entry: PrEntry, input: RowInput): Refusal | null {
+function retryRefusal(entry: EntryView, input: RowInput): Refusal | null {
   const status = entry.status
 
   if (entry.stage === 'merged' || !status) {
@@ -515,9 +517,9 @@ function retryRefusal(entry: PrEntry, input: RowInput): Refusal | null {
   return null
 }
 
-function retry(entry: PrEntry, input: RowInput): void {
+function retry(entry: EntryView, input: RowInput): void {
   const { id, say, at } = input
-  const status = entry.status as Status
+  const status = entry.status as NonNullable<EntryView['status']>
   const stage = rowStage(entry, input)
 
   transitions.resetBudgets(entry)
@@ -535,14 +537,14 @@ function retry(entry: PrEntry, input: RowInput): void {
   say(id, 'retry', transitions.statusDetail(entry))
 }
 
-function noteRefusal(entry: PrEntry): Refusal | null {
+function noteRefusal(entry: EntryView): Refusal | null {
   return entry.stage === 'merged' || !entry.status ? refusal('already merged') : null
 }
 
 const NOTHING_ASKED: Answered = { kind: null, question: null }
 
 // A note on a closed PR answers the status the close replaced, which the reopen brings back.
-function answeredWhenClosed(kept: Status | null | undefined): Answered {
+function answeredWhenClosed(kept: DeepReadonly<Status> | null | undefined): Answered {
   if (kept?.kind !== 'needs-you') {
     return NOTHING_ASKED
   }
@@ -556,7 +558,7 @@ function answeredWhenClosed(kept: Status | null | undefined): Answered {
 
 // A block names what it asks by its question, or by the gate's reasons, or
 // by what a block for code scanning asks.
-function answeredBlock(entry: PrEntry): Answered {
+function answeredBlock(entry: EntryView): Answered {
   const status = entry.status
   const question = transitions.statusQuestion(status)
 
@@ -577,7 +579,7 @@ function answeredBlock(entry: PrEntry): Answered {
 
 // What the note answers, for the prompts that list it. Finding ids change
 // on every FAIL, so a dispute is named by the escalation's text.
-function answered(entry: PrEntry): Answered {
+function answered(entry: EntryView): Answered {
   if (entry.status?.code === 'closed') {
     return answeredWhenClosed(entry.closedFrom)
   }
@@ -593,23 +595,19 @@ function answered(entry: PrEntry): Answered {
   return NOTHING_ASKED
 }
 
-function queueNote(entry: PrEntry, text: string): void {
-  entry.pendingNote = [entry.pendingNote, text].filter(Boolean).join('\n\n')
-}
-
-function queued(entry: PrEntry, { id, say }: RowInput, text: string): void {
-  queueNote(entry, text)
+function queued(entry: EntryView, { id, say }: RowInput, text: string): void {
+  transitions.noteQueued(entry, text)
   say(id, 'note-queued', transitions.statusDetail(entry))
 }
 
-function answerBrief(entry: PrEntry, { id, say, at }: RowInput, question: string | null, text: string): void {
+function answerBrief(entry: EntryView, { id, say, at }: RowInput, question: string | null, text: string): void {
   transitions.answerBrief(entry, question, text, at)
   say(id, 'brief-answered', {})
 }
 
 // A note on a verified PR, or on a claim waiting for its check, asks for a
 // change. On any other PR it answers.
-function asksForChange(entry: PrEntry): boolean {
+function asksForChange(entry: EntryView): boolean {
   return transitions.verifiedOnMerge(entry) || transitions.claimWaits(entry)
 }
 
@@ -623,7 +621,7 @@ function noteReason({ by, channel }: RowInput, request: boolean): string {
 }
 
 // A fix the note asks for.
-function noteFix(entry: PrEntry, input: RowInput, request: boolean, text: string): void {
+function noteFix(entry: EntryView, input: RowInput, request: boolean, text: string): void {
   const { id, say, at, limits } = input
   const reason = noteReason(input, request)
 
@@ -634,7 +632,7 @@ function noteFix(entry: PrEntry, input: RowInput, request: boolean, text: string
 }
 
 // The verifier's findings go to a fix run, and the note rules on the dispute.
-function ruling(entry: PrEntry, input: RowInput, text: string): void {
+function ruling(entry: EntryView, input: RowInput, text: string): void {
   const { id, say, at, limits } = input
 
   transitions.freshAttempt(entry, 'fix', limits.fix)
@@ -644,7 +642,7 @@ function ruling(entry: PrEntry, input: RowInput, text: string): void {
   queued(entry, input, text)
 }
 
-function noteOnBrief(entry: PrEntry, input: RowInput, status: Status, text: string): void {
+function noteOnBrief(entry: EntryView, input: RowInput, status: DeepReadonly<Status>, text: string): void {
   if (status.kind === 'needs-you') {
     answerBrief(entry, input, null, text)
   } else {
@@ -653,7 +651,12 @@ function noteOnBrief(entry: PrEntry, input: RowInput, status: Status, text: stri
 }
 
 // A note joins a fix the PR owes, which keeps its reason.
-function noteOnImplement(entry: PrEntry, input: RowInput, status: Status, { request, text }: { request: boolean; text: string }): void {
+function noteOnImplement(
+  entry: EntryView,
+  input: RowInput,
+  status: DeepReadonly<Status>,
+  { request, text }: { request: boolean; text: string },
+): void {
   const { limits, at } = input
 
   if (status.kind === 'waiting') {
@@ -682,19 +685,19 @@ function noteOnImplement(entry: PrEntry, input: RowInput, status: Status, { requ
 }
 
 // A note answers the question a delegate works on, as the delegate's own answer does.
-function note(entry: PrEntry, input: RowInput, command: EffectCommand): void {
+function note(entry: EntryView, input: RowInput, command: EffectCommand): void {
   if (entry.status?.kind === 'running' && entry.status.code === 'delegate') {
     transitions.delegateReturned(entry, { outcome: null, reason: '', at: input.at })
   }
 
-  const status = entry.status as Status
+  const status = entry.status as NonNullable<EntryView['status']>
   const text = command.text ?? ''
   const request = asksForChange(entry)
 
   if (input.record) {
     const record = { at: input.at, by: input.by, ...answered(entry), text, run: null }
 
-    entry.noteHistory = [...(entry.noteHistory ?? []), record].slice(-NOTES_KEPT)
+    transitions.noteRecorded(entry, record)
   }
 
   if (status.code === 'brief-questions') {
@@ -724,7 +727,7 @@ function note(entry: PrEntry, input: RowInput, command: EffectCommand): void {
   }
 }
 
-function placeOf(entry: PrEntry): string {
+function placeOf(entry: EntryView): string {
   const status = entry.status
 
   if (entry.stage === 'merged' || !status) {
@@ -734,7 +737,7 @@ function placeOf(entry: PrEntry): string {
   return `${entry.stage} · ${status.kind}: ${status.code}`
 }
 
-function approvable(entry: PrEntry): boolean {
+function approvable(entry: EntryView): boolean {
   const status = entry.status
 
   return entry.stage === 'merge' && (status?.kind === 'waiting' || (status?.kind === 'needs-you' && status.code === 'approve'))
@@ -742,7 +745,7 @@ function approvable(entry: PrEntry): boolean {
 
 // An approval names the exact verified head and patch the maintainer saw on
 // the card, and must be posted after that verification finished.
-function approvalRefusal(entry: PrEntry, input: RowInput, command: EffectCommand): Refusal | null {
+function approvalRefusal(entry: EntryView, input: RowInput, command: EffectCommand): Refusal | null {
   const policy = input.approveRefusal(entry)
   const { verified, approved } = entry
 
@@ -777,9 +780,9 @@ function approvalRejected({ id, say }: RowInput, { reason }: Refusal): void {
   say(id, 'approval-rejected', { reason }, `approval rejected: ${reason}`)
 }
 
-function approve(entry: PrEntry, input: RowInput): void {
+function approve(entry: EntryView, input: RowInput): void {
   const { id, say, at, mergeDelaySeconds, login } = input
-  const { sha, patchId } = entry.verified as NonNullable<PrEntry['verified']>
+  const { sha, patchId } = entry.verified as NonNullable<EntryView['verified']>
   const until = new Date(Date.parse(at) + mergeDelaySeconds * 1000).toISOString()
 
   transitions.approveInbox(entry, { patchId, sha, at, channel: 'inbox', by: login, review: null, reviewError: null }, { until, at })
