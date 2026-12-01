@@ -542,8 +542,10 @@ test('fromVersionThree: patch takes patchSinceId and patchSince, and never claim
 
 test('fromVersionThree: approval takes approved with its 7 members, each null when it is missing', () => {
   const approved = { sha: SHA, at: at(10), patchId: 'patch-1', channel: 'inbox', by: 'widget-lead', review: 4242, reviewError: null }
+  const refused = { ...approved, review: null, reviewError: 'HTTP 422: cannot approve your own pull request' }
 
   assert.deepEqual(step(stored('merge', { approved })).approval, approved)
+  assert.deepEqual(step(stored('merge', { approved: refused })).approval, refused)
   assert.deepEqual(step(stored('merge', { approved: { sha: SHA, patchId: 'patch-1', at: at(10) } })).approval, {
     sha: SHA,
     at: at(10),
@@ -704,6 +706,7 @@ test('fromVersionThree: merged takes the stored record, its commit from mergeSha
   const byDriver = { by: 'driver', at: at(30), sha: SHA, from: 'merge', verified: true }
 
   assert.deepEqual(step(stored('merged', { merged: byDriver, mergeSha: SHA })).merged, byDriver)
+  assert.deepEqual(step(stored('merged', { merged: byDriver })).merged, byDriver)
   assert.deepEqual(step(stored('merged', { merged: { ...byDriver, sha: null }, mergeSha: OTHER_SHA })).merged, {
     ...byDriver,
     sha: OTHER_SHA,
