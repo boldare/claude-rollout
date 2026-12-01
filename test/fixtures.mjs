@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateRawSync } from 'node:zlib'
 import { parse, stringify } from 'yaml'
-import { freshPr, versionTwoPr } from '../lib/ledger.mjs'
+import { freshPr } from '../lib/ledger.mjs'
+import { fromVersionTwo, versionTwoPr } from '../lib/migrations.ts'
 import { matchKey } from '../lib/review.ts'
 import { runRecords } from '../lib/runs.mjs'
-import { fromVersionTwo } from '../lib/transitions.ts'
 
 // A synthetic rollout directory, in a fresh temp dir unless `dir` names one.
 // Every part can be overridden, and null leaves the file out.

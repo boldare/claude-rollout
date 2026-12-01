@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { freshPr, versionTwoPr } from '../lib/ledger.mjs'
+import { freshPr } from '../lib/ledger.mjs'
+import { fromVersionTwo, stateOf, versionTwoPr } from '../lib/migrations.ts'
 import {
   answerBrief,
   approvalBy,
@@ -44,7 +45,6 @@ import {
   feedbackWaits,
   fixReasonCode,
   freshAttempt,
-  fromVersionTwo,
   gateCheckLogged,
   gateVerdict,
   githubApprovalSeen,
@@ -91,7 +91,6 @@ import {
   sessionLost,
   sessionStarted,
   setStatus,
-  stateOf,
   tickFailed,
   tickPassed,
   toBlocked,

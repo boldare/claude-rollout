@@ -1,4 +1,4 @@
-import { GATE_BLOCK_CODES, QUESTION_KINDS, ROLES, STAGE_STATUSES } from './state.ts'
+import { GATE_BLOCK_CODES, QUESTION_KINDS, STAGE_STATUSES } from './state.ts'
 import type {
   BudgetRole,
   Channel,
@@ -28,7 +28,6 @@ import type {
   ReadyReport,
   Review,
   ReviewMemory,
-  Role,
   RunRecord,
   RunningCode,
   Stage,
@@ -47,8 +46,8 @@ type Blocked = Pick<Question, 'evidence' | 'run'> & { kind: QuestionKind | 'clos
 // Version 2 records no run, and no patch id until pre-verify computed one.
 type StoredVerification = CommitStamp & { patchId?: string | null }
 
-// A stored run record, as far as the migration reads it. A record that endRun
-// made with no start has no start time.
+// A stored run record, as far as lib/driver/loop.ts reads it. A record that
+// endRun made with no start has no start time.
 export type StoredRun = Pick<RunRecord, 'id' | 'role'> & {
   step?: 'write' | 'review' | null
   startedAt?: RunRecord['startedAt'] | null
@@ -220,7 +219,6 @@ const ROLE_STAGES = {
   verify: 'verify',
 } as const satisfies Record<BudgetRole, OpenStage>
 
-const BUDGET_ROLES = ROLES.filter((role): role is BudgetRole => role !== 'delegate')
 const RESTING_STAGES = ['brief', 'implement', 'verify'] as const satisfies readonly OpenStage[]
 const SLOT = { kind: 'waiting', code: 'slot' } as const satisfies Unstamped<WaitingOf<'slot'>>
 const GITHUB = { kind: 'waiting', code: 'github' } as const satisfies Unstamped<WaitingOf<'github'>>
@@ -268,8 +266,8 @@ export const FIX_REASON_CODES: ReadonlyMap<string, FixReason> = new Map([
   ['retry', 'retry'],
 ])
 
-// An older driver named every fix of the merge gate "merge gate". Only the
-// migration of a ledger it wrote reads these, to name the cause by the verdict's code.
+// An older driver named every fix of the merge gate "merge gate". These name
+// the cause by the verdict's code. The migration in lib/migrations.ts has its own copy.
 const GATE_FIX_REASONS: ReadonlyMap<string, FixReason> = new Map([
   ['policy-violations', 'policy'],
   ['ci-red', 'ci-red'],
@@ -277,7 +275,7 @@ const GATE_FIX_REASONS: ReadonlyMap<string, FixReason> = new Map([
 
 // Any other text, an older driver's or a fixture's, counts as the verifier's
 // findings. A cut-off run gets no-report from the transition itself. The gate
-// code counts only beside "merge gate", for the migration of an older ledger.
+// code counts only beside "merge gate". The live driver passes none.
 export function fixReasonCode(reason: string | null | undefined, gateCode: string | null = null): FixReason {
   if (reason === 'merge gate') {
     return GATE_FIX_REASONS.get(gateCode ?? '') ?? 'verifier-findings'
@@ -1617,392 +1615,4 @@ export function traceFailed(entry: EntryView, error: string): void {
   const last = entry.trace
 
   entry.trace = { comment: last?.comment ?? null, digest: last?.digest ?? null, at: last?.at ?? null, error }
-}
-
-// The migration from version 2. Only the code below reads the fields that version 3 removed.
-
-// The state version 2 stored beside the stage and status.
-export type VersionTwoState =
-  | 'pending'
-  | 'briefing'
-  | 'implementing'
-  | 'ready_claimed'
-  | 'verifying'
-  | 'verified'
-  | 'needs_fix'
-  | 'fixing'
-  | 'blocked'
-  | 'escalated'
-  | 'interrupted'
-  | 'merged'
-
-// The fields version 3 removed.
-interface VersionTwoFields {
-  state: VersionTwoState
-  held: Partial<Hold> | null
-  interruptedRole: BudgetRole | 'report' | null
-  blocked?: Partial<Blocked> | null
-  escalation: string | null
-  escalatedAt: IsoTime | null
-}
-
-type VersionTwoEntry = PrEntry & VersionTwoFields
-
-// A version 2 entry as stored: an older driver filled no stage, and wrote none of the fields version 3 added.
-type StoredVersionTwo = Omit<StoredFields, 'fix' | 'hold' | 'reportUnchecked' | 'implementCutOff' | 'delegate'> &
-  VersionTwoFields & {
-    stage?: Stage
-    status?: Status | null
-    fix?: Fix | null
-    hold?: Hold | null
-    delegate: Omit<StoredFields['delegate'], 'question'>
-  }
-
-// An event as the guesses read it. tsc reads no .mjs file, so the events come in as plain data.
-interface StoredEvent {
-  at?: IsoTime
-  id?: string
-  kind?: string
-}
-
-// The roles whose report can ask a question.
-const ASKING_ROLES = ['brief', 'implement', 'fix'] as const satisfies readonly Role[]
-
-interface MigrationContext {
-  id: string
-  briefWritten: boolean
-  runs: Record<string, StoredRun> | null | undefined
-  events: readonly (StoredEvent | string)[]
-  at: IsoTime
-}
-
-const RUNNING_STATES: Record<RunningCode, VersionTwoState> = {
-  'brief-write': 'briefing',
-  'brief-review': 'briefing',
-  implement: 'implementing',
-  fix: 'fixing',
-  verify: 'verifying',
-  commands: 'ready_claimed',
-  merge: 'verified',
-  delegate: 'blocked',
-}
-
-const NEEDS_YOU_STATES: Record<NeedsYouCode, VersionTwoState> = {
-  'brief-questions': 'blocked',
-  decision: 'blocked',
-  obstacle: 'blocked',
-  dispute: 'escalated',
-  'attempts-exhausted': 'escalated',
-  errors: 'escalated',
-  closed: 'blocked',
-  'code-scanning-alerts': 'blocked',
-  approve: 'verified',
-  review: 'verified',
-  'changes-requested': 'verified',
-  'merge-by-hand': 'verified',
-  'github-blocked': 'verified',
-  'merge-refused': 'verified',
-  'gate-blocked': 'blocked',
-}
-
-// A cut-off fix run and an owed fix both wait on implement with a fix. Only the reason tells them apart.
-function implementWaiting(entry: EntryView): VersionTwoState {
-  if (entry.fix?.reason === 'no-report') {
-    return 'interrupted'
-  }
-
-  return entry.fix ? 'needs_fix' : 'pending'
-}
-
-const WAITING_STATES: Record<OpenStage, (entry: EntryView) => VersionTwoState> = {
-  brief: () => 'pending',
-  implement: implementWaiting,
-  // A parked READY report waits for GitHub, under a hold too.
-  'pre-verify': (entry) => (entry.reportUnchecked ? 'interrupted' : 'ready_claimed'),
-  verify: () => 'interrupted',
-  merge: () => 'verified',
-}
-
-// The version 2 state of an entry, from its stage, status and fix.
-export function stateOf(entry: EntryView): VersionTwoState {
-  const { stage, status } = entry
-
-  if (stage === 'merged') {
-    return 'merged'
-  }
-
-  if (status?.kind === 'running') {
-    return RUNNING_STATES[status.code]
-  }
-
-  if (status?.kind === 'needs-you') {
-    return NEEDS_YOU_STATES[status.code]
-  }
-
-  return WAITING_STATES[stage](entry)
-}
-
-// A hold from before holds had an author is the maintainer's.
-function holdOf(held: Partial<Hold> | null | undefined): Hold | null {
-  if (!held) {
-    return null
-  }
-
-  return { at: held.at ?? '', by: held.by ?? 'maintainer', reason: held.reason ?? null }
-}
-
-function sameHold(hold: Hold | null | undefined, held: Partial<Hold> | null | undefined): boolean {
-  const expected = holdOf(held)
-
-  if (!hold || !expected) {
-    return !hold && !expected
-  }
-
-  return hold.at === expected.at && hold.by === expected.by && hold.reason === expected.reason
-}
-
-// The PR's last run of a role, by start.
-function lastRun(context: MigrationContext, role: Role): { name: string; record: StoredRun } | null {
-  let last: { name: string; record: StoredRun } | null = null
-
-  for (const [name, record] of Object.entries(context.runs ?? {})) {
-    const later = !last || (record.startedAt ?? '') >= (last.record.startedAt ?? '')
-
-    if (record.id === context.id && record.role === role && later) {
-      last = { name, record }
-    }
-  }
-
-  return last
-}
-
-function lastRunName(context: MigrationContext, role: Role): string {
-  return lastRun(context, role)?.name ?? ''
-}
-
-// A held PR waits for its release, whatever else it waits for.
-function heldOr<Waiting>(entry: PrEntry, status: Waiting): Waiting | typeof HELD_PR {
-  return entry.hold ? HELD_PR : status
-}
-
-function waitingIn(entry: PrEntry, at: IsoTime): Resting | typeof HELD_PR {
-  return heldOr(entry, resting(entry, at))
-}
-
-// The fix a needs_fix or a fix escalation owes. A fix is never owed for a cut-off run.
-function owedFix(entry: PrEntry, at: IsoTime): Fix {
-  return { reason: fixReasonCode(entry.fixReason, entry.gate?.code), note: entry.fixNote ?? '', since: at }
-}
-
-function fillBriefing(entry: VersionTwoEntry, context: MigrationContext): void {
-  const last = lastRun(context, 'brief')
-  const code = last?.record.step === 'review' ? 'brief-review' : 'brief-write'
-
-  place(entry, 'brief', { kind: 'running', code, run: last?.name ?? '' }, { since: context.at })
-}
-
-function fillFixing(entry: VersionTwoEntry, context: MigrationContext): void {
-  const reason = entry.fixReason ? fixReasonCode(entry.fixReason, entry.gate?.code) : 'no-report'
-  const fix = { reason, note: entry.fixNote ?? '', since: context.at }
-
-  place(entry, 'implement', { kind: 'running', code: 'fix', reason, run: lastRunName(context, 'fix') }, { since: context.at, fix })
-}
-
-function closedStage(entry: PrEntry): Exclude<OpenStage, 'brief'> {
-  if (entry.verified) {
-    return 'merge'
-  }
-
-  return entry.claimedSha ? 'pre-verify' : 'implement'
-}
-
-function storedBlock(entry: VersionTwoEntry): Blocked {
-  const blocked = entry.blocked ?? {}
-
-  return { kind: blocked.kind ?? 'unknown', question: blocked.question ?? '', evidence: blocked.evidence ?? '', run: blocked.run ?? null }
-}
-
-function fillBlocked(entry: VersionTwoEntry, { at }: MigrationContext): void {
-  const blocked = storedBlock(entry)
-  const stored = gateBlockCode(entry.gate?.code) ? entry.gate : null
-
-  placeBlock(entry, blocked, {
-    since: at,
-    fix: null,
-    closedOn: closedStage(entry),
-    gateBlock: { gate: gateBlockCode(stored?.code) ?? 'no-pr', reasons: stored?.reasons ?? [blocked.question] },
-  })
-}
-
-// Where an escalation for errors waits: as far as the PR got.
-function errorStage(entry: PrEntry, written: boolean): OpenStage {
-  if (entry.verified) {
-    return 'merge'
-  }
-
-  if (entry.claimedSha || parkedReport(entry)) {
-    return 'pre-verify'
-  }
-
-  return entry.pr || entry.sessionId || written ? 'implement' : 'brief'
-}
-
-function fillEscalated(entry: VersionTwoEntry, context: MigrationContext): void {
-  const { at } = context
-  // As escalateExhausted spelled it in version 2.
-  const role = BUDGET_ROLES.find((name) => entry.escalation === `${name} attempts exhausted`)
-
-  if (role) {
-    const limit = entry.attempts?.[role] ?? 0
-    const fix = role === 'fix' ? owedFix(entry, at) : null
-
-    place(entry, ROLE_STAGES[role], { kind: 'needs-you', code: 'attempts-exhausted', role, limit }, { since: at, fix })
-  } else if (entry.escalation === DISPUTE) {
-    place(entry, 'verify', { kind: 'needs-you', code: 'dispute', findings: [], text: entry.lastError ?? '' }, { since: at })
-  } else {
-    const status = { kind: 'needs-you', code: 'errors', error: entry.lastError ?? '', count: entry.tickErrors ?? 0 } as const
-
-    place(entry, errorStage(entry, context.briefWritten), status, { since: at })
-  }
-}
-
-function fillInterrupted(entry: VersionTwoEntry, { at }: MigrationContext): void {
-  if (entry.interruptedRole === 'verify' && entry.claimedSha) {
-    place(entry, 'verify', waitingIn(entry, at), { since: at })
-  } else if (parkedReport(entry)) {
-    place(entry, 'pre-verify', heldOr(entry, GITHUB), { since: at })
-  } else {
-    place(entry, 'implement', waitingIn(entry, at), { since: at, fix: noReport(at) })
-  }
-}
-
-function fillMerged(entry: VersionTwoEntry): void {
-  entry.stage = 'merged'
-  entry.status = null
-  entry.fix = null
-}
-
-// Each row gives back its own state through stateOf. A waiting status names
-// no more than the ledger knows: the next advance writes what the PR waits for.
-const FILLS: Record<VersionTwoState, (entry: VersionTwoEntry, context: MigrationContext) => void> = {
-  pending: (entry, context) =>
-    place(entry, context.briefWritten ? 'implement' : 'brief', waitingIn(entry, context.at), { since: context.at }),
-  briefing: fillBriefing,
-  implementing: (entry, context) =>
-    place(entry, 'implement', { kind: 'running', code: 'implement', run: lastRunName(context, 'implement') }, { since: context.at }),
-  fixing: fillFixing,
-  needs_fix: (entry, { at }) => place(entry, 'implement', waitingIn(entry, at), { since: at, fix: owedFix(entry, at) }),
-  ready_claimed: (entry, { at }) => place(entry, 'pre-verify', heldOr(entry, claimWait(entry.claimedSha)), { since: at }),
-  verifying: (entry, context) => {
-    const status = { kind: 'running', code: 'verify', sha: entry.claimedSha ?? '', run: lastRunName(context, 'verify') } as const
-
-    place(entry, 'verify', status, { since: context.at })
-  },
-  verified: (entry, { at }) => {
-    const { status, since } = storedRule(entry, at)
-
-    place(entry, 'merge', status, { since })
-  },
-  blocked: fillBlocked,
-  escalated: fillEscalated,
-  interrupted: fillInterrupted,
-  merged: fillMerged,
-}
-
-// A version 2 driver of this kind already wrote a stage, a status, a fix
-// and a hold. They count while they still agree with its state and held.
-function filled(entry: VersionTwoEntry): boolean {
-  return Boolean(entry.stage) && stateOf(entry) === entry.state && sameHold(entry.hold, entry.held)
-}
-
-// The last run of the PR, in the order of the records, that ended at or
-// before `before`, or at all with no `before`.
-function endedRun(context: MigrationContext, roles: (role: Role) => boolean, before: IsoTime | undefined): string | null {
-  let found: string | null = null
-
-  for (const [name, record] of Object.entries(context.runs ?? {})) {
-    const ended = Boolean(record.endedAt) && (!before || Date.parse(record.endedAt ?? '') <= Date.parse(before))
-
-    if (record.id === context.id && roles(record.role) && ended) {
-      found = name
-    }
-  }
-
-  return found
-}
-
-function lastEventAt(context: MigrationContext, kind: VersionTwoState): IsoTime | undefined {
-  const events = context.events.filter((event): event is StoredEvent => typeof event === 'object' && event !== null)
-
-  return events.findLast((event) => event.id === context.id && event.kind === kind)?.at
-}
-
-// Version 2 stamped no block or escalation of an older driver, so the view
-// guessed since when it waits and which run asked. The guesses are made once
-// here, from the events and the run records.
-function stampAsked(entry: VersionTwoEntry, context: MigrationContext): void {
-  const status = entry.status
-
-  if (status?.kind !== 'needs-you') {
-    return
-  }
-
-  const question = statusQuestion(status)
-  const escalation = listed(ESCALATION_CODES, status.code)
-
-  if (!question && !escalation) {
-    return
-  }
-
-  const eventAt = lastEventAt(context, question ? 'blocked' : 'escalated')
-  const stamped = escalation ? entry.escalatedAt : null
-  const since = stamped ?? eventAt ?? status.since
-
-  if (question) {
-    const blocked = entry.blocked
-    const run =
-      blocked && Object.hasOwn(blocked, 'run') ? (blocked.run ?? null) : endedRun(context, (role) => listed(ASKING_ROLES, role), eventAt)
-
-    entry.status = { ...status, since, question: { ...question, run } } as Status
-    return
-  }
-
-  entry.status = { ...status, since }
-
-  if (!stamped) {
-    entry.escalationRun = endedRun(context, (role) => role !== 'delegate', eventAt)
-  }
-}
-
-// The entry of a ledger version 2, in place, as version 3 stores it. A stage,
-// status, fix and hold that agree with the stored state and held stay.
-// Otherwise they are filled from the fields version 3 removed, which then go.
-export function fromVersionTwo(stored: StoredVersionTwo, context: MigrationContext): PrEntry {
-  const entry = stored as unknown as VersionTwoEntry
-
-  entry.reportUnchecked = entry.interruptedRole === 'report'
-  entry.implementCutOff = entry.interruptedRole === 'implement'
-
-  if (!filled(entry)) {
-    const fill = FILLS[entry.state] ?? FILLS.pending
-
-    entry.hold = holdOf(entry.held)
-    fill(entry, context)
-  }
-
-  const running = entry.status?.kind === 'running' && entry.status.code === 'delegate'
-
-  entry.delegate = { ...entry.delegate, question: running && entry.blocked ? questionOf(storedBlock(entry)) : null }
-  stampAsked(entry, context)
-
-  const removed: Partial<VersionTwoFields> = entry
-
-  delete removed.state
-  delete removed.interruptedRole
-  delete removed.blocked
-  delete removed.escalation
-  delete removed.escalatedAt
-  delete removed.held
-
-  return entry
 }
