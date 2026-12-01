@@ -1,0 +1,2140 @@
+{
+  "B01": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "B02": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "B03": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "B04": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "B05": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "B06": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "B07": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "B08": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "B09": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by maintainer: the plan for this PR changes (rollout release B09)"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by maintainer: the plan for this PR changes (rollout release B09)"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by maintainer: the plan for this PR changes (rollout release B09)"
+        ]
+      }
+    }
+  },
+  "B10": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "B11": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "B12": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "D01": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #501 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "D02": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #502 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "D03": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "D04": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "I01": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "I02": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #102 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "I03": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #103 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "I04": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "I05": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "I06": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #106 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "I07": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "I08": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by maintainer (rollout release I08)"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #108 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by maintainer (rollout release I08)"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by maintainer (rollout release I08)"
+        ]
+      }
+    }
+  },
+  "I09": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #109 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "I10": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #110 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "I11": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #111 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "I12": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "I13": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #113 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "M01": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "currentGate": {
+      "action": "merge",
+      "at": "2032-02-03T18:19:00.000Z",
+      "code": "merge",
+      "mergeState": "CLEAN",
+      "reasons": [],
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e"
+    },
+    "human, github": {
+      "approveRefusal": "PR #401 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    }
+  },
+  "M02": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "currentGate": {
+      "action": "wait",
+      "at": "2032-02-03T18:19:00.000Z",
+      "code": "deps-pending",
+      "mergeState": "CLEAN",
+      "reasons": [
+        "dependencies not merged: M13"
+      ],
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e"
+    },
+    "human, github": {
+      "approveRefusal": "PR #402 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M03": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #403 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M04": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #404 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M05": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #405 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M06": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #406 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M07": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #407 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "M08": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "currentGate": {
+      "action": "wait",
+      "at": "2032-02-03T18:19:00.000Z",
+      "code": "github-merge-state",
+      "mergeState": "BEHIND",
+      "reasons": [
+        "GitHub merge state is BEHIND"
+      ],
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e"
+    },
+    "human, github": {
+      "approveRefusal": "PR #408 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M09": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #409 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M10": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    }
+  },
+  "M11": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "currentGate": {
+      "action": "wait",
+      "after": 401,
+      "at": "2032-02-03T18:19:00.000Z",
+      "code": "queued",
+      "mergeState": "CLEAN",
+      "reasons": [
+        "after PR #401"
+      ],
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e"
+    },
+    "human, github": {
+      "approveRefusal": "PR #411 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M12": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #412 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M13": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by maintainer: release after the demo (rollout release M13)"
+        ]
+      }
+    },
+    "currentGate": {
+      "action": "wait",
+      "at": "2032-02-03T18:19:00.000Z",
+      "code": "held",
+      "mergeState": "CLEAN",
+      "reasons": [
+        "held by maintainer: release after the demo (rollout release M13)"
+      ],
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e"
+    },
+    "human, github": {
+      "approveRefusal": "PR #413 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by maintainer: release after the demo (rollout release M13)"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by maintainer: release after the demo (rollout release M13)"
+        ]
+      }
+    }
+  },
+  "M14": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #414 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "stale-github-review",
+        "reasons": [
+          "the GitHub approval is for an older patch; approve PR #414 again"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M15": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #415 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    }
+  },
+  "M16": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #416 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M17": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "currentGate": {
+      "action": "ready",
+      "at": "2032-02-03T18:19:00.000Z",
+      "code": "merge",
+      "mergeState": "CLEAN",
+      "reasons": [],
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e"
+    },
+    "human, github": {
+      "approveRefusal": "PR #417 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M18": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "currentGate": {
+      "action": "wait",
+      "at": "2032-02-03T18:19:00.000Z",
+      "code": "github-blocked",
+      "mergeState": "BLOCKED",
+      "reasons": [
+        "GitHub still blocks the merge"
+      ],
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e"
+    },
+    "human, github": {
+      "approveRefusal": "PR #418 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M19": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "currentGate": {
+      "action": "wait",
+      "at": "2032-02-03T18:19:00.000Z",
+      "code": "merge-refused",
+      "mergeState": "CLEAN",
+      "reasons": [
+        "Base branch was modified"
+      ],
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e"
+    },
+    "human, github": {
+      "approveRefusal": "PR #419 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M20": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #420 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M21": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #421 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M22": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #422 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "M23": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #423 is approved on GitHub: review it there",
+      "judge": {
+        "action": "merge",
+        "code": "merge",
+        "reasons": []
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "awaiting-inbox-approval",
+        "reasons": [
+          "awaiting human approval (rollout approve)"
+        ]
+      }
+    }
+  },
+  "P01": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #201 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "P02": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "P03": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #203 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "P04": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #204 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "P05": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #205 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "P06": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #206 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "P07": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by driver: cost over budget (rollout release P07)"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #207 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by driver: cost over budget (rollout release P07)"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by driver: cost over budget (rollout release P07)"
+        ]
+      }
+    }
+  },
+  "P08": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #208 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "P09": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #209 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "P10": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #210 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "V01": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #301 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "V02": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #302 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "V03": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #303 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "V04": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by maintainer: waiting for the design review (rollout release V04)"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #304 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by maintainer: waiting for the design review (rollout release V04)"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "held",
+        "reasons": [
+          "held by maintainer: waiting for the design review (rollout release V04)"
+        ]
+      }
+    }
+  },
+  "V05": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #305 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "V06": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #306 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "V07": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #307 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  },
+  "V08": {
+    "auto": {
+      "approveRefusal": "policy.merge is auto: no approval is needed. The driver merges once the gate passes, and rollout hold stops it",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, github": {
+      "approveRefusal": "PR #308 is approved on GitHub: review it there",
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    },
+    "human, inbox": {
+      "judge": {
+        "action": "wait",
+        "code": "not-verified",
+        "reasons": [
+          "not verified for the current patch"
+        ]
+      }
+    }
+  }
+}
