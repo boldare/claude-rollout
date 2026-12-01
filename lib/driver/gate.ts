@@ -202,7 +202,7 @@ function noticeGithubApproval(context: GateContext, pr: GatePr, entry: GateEntry
   // Cleared even on a held PR, so the next approval gets its own notice
   // and a full window.
   if (!approval.approved && entry.approved?.channel === 'github') {
-    entry.approved = null
+    transitions.githubApprovalWithdrawn(entry)
     return
   }
 
@@ -216,7 +216,7 @@ function noticeGithubApproval(context: GateContext, pr: GatePr, entry: GateEntry
 
   const sha = facts.pr.headRefOid
 
-  entry.approved = { patchId: facts.patchId, sha, at: now(), by: approval.by ?? null, channel: 'github' }
+  transitions.githubApprovalSeen(entry, { patchId: facts.patchId, sha, at: now(), by: approval.by ?? null })
   say(
     pr.id,
     'approved',
@@ -439,12 +439,11 @@ export async function mergeCandidate(
     ...(queuedAfter !== null ? { after: queuedAfter } : {}),
   }
 
-  entry.gate = stored
   transitions.gateVerdict(entry, stored, facts, now())
 
   if (queuedAfter !== null) {
     // Ready again later is a new notice, even on the same head.
-    entry.notified.ready = null
+    transitions.noticed(entry, 'ready', null)
   }
 
   if (changed) {
@@ -486,10 +485,10 @@ function waitNotice({ manifest, ledger, notify }: GateContext, pr: GatePr, facts
   const head = facts.pr?.headRefOid ?? null
 
   if (APPROVAL_NOTICE_CODES.includes(verdict.code) && entry.notified.approval !== facts.patchId) {
-    entry.notified.approval = facts.patchId
+    transitions.noticed(entry, 'approval', facts.patchId)
     notify(`rollout ${manifest.rollout}`, `${pr.id}: PR #${entry.pr} is verified; ${reason}`)
   } else if (verdict.code === 'github-blocked' && entry.notified.githubBlocked !== head) {
-    entry.notified.githubBlocked = head
+    transitions.noticed(entry, 'githubBlocked', head)
     notify(`rollout ${manifest.rollout}`, `${pr.id}: PR #${entry.pr} passes the rollout gate, but GitHub's ruleset still blocks the merge`)
   }
 }
@@ -553,7 +552,7 @@ function readyNotice(
   const head = facts.pr?.headRefOid ?? ''
 
   if (entry.notified.ready !== `${head}:${github}`) {
-    entry.notified.ready = `${head}:${github}`
+    transitions.noticed(entry, 'ready', `${head}:${github}`)
     say(
       pr.id,
       'ready-to-merge',
@@ -588,15 +587,14 @@ async function mergeApproved(context: GateContext, pr: GatePr, facts: GateFacts,
     transitions.setStatus(entry, 'merge', { kind: 'needs-you', code: 'merge-by-hand', mergeState: github }, now())
 
     if (entry.notified.wouldMerge !== head) {
-      entry.notified.wouldMerge = head
+      transitions.noticed(entry, 'wouldMerge', head)
       say(pr.id, 'would-merge', { pr: entry.pr, sha: head.slice(0, 7) }, `dry run: would merge PR #${entry.pr} now`)
     }
 
     return false
   }
 
-  stored.action = 'merge'
-  transitions.setStatus(entry, 'merge', { kind: 'running', code: 'merge', sha: head }, now())
+  transitions.mergeStarted(entry, { sha: head, at: now() })
   ledger.save()
 
   // A trace holds nothing, so a failed write never stops the merge.
@@ -647,16 +645,19 @@ function mergeRefused(
   const entry = ledger.prs[pr.id]
   const text = String(error).slice(0, 200)
 
-  entry.gate = {
-    action: 'wait',
-    code: 'merge-refused',
-    reasons: ['GitHub refused the merge (ruleset)'],
-    mergeState: github,
-    sha: head,
+  transitions.githubRefusedMerge(entry, {
+    gate: {
+      action: 'wait',
+      code: 'merge-refused',
+      reasons: ['GitHub refused the merge (ruleset)'],
+      mergeState: github,
+      sha: head,
+      at: now(),
+    },
+    error: text,
     at: now(),
-  }
+  })
 
-  transitions.setStatus(entry, 'merge', { kind: 'needs-you', code: 'merge-refused', error: text }, now())
   say(pr.id, 'merge-refused', { error: text }, `GitHub refused to merge PR #${entry.pr}; check its ruleset requirements`)
 }
 

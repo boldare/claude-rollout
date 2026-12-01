@@ -4,6 +4,7 @@ import type {
   Channel,
   CommitStamp,
   Entry,
+  Feedback,
   Fix,
   FixReason,
   GateBlockCode,
@@ -14,6 +15,7 @@ import type {
   Merged,
   MergeStatus,
   NoteRecord,
+  Notified,
   NeedsYouCode,
   NeedsYouDetails,
   OpenStage,
@@ -141,6 +143,17 @@ interface StoredFields {
   reviewMemory?: ReviewMemory | null
   // Missing on an entry whose trace was never written.
   trace?: TraceRecord | null
+  author?: GitHubLogin | null
+  notified: Partial<Notified>
+  stageLabels: string[]
+  patchSinceId?: string | null
+  patchSince?: IsoTime | null
+  outOfScope?: string[]
+  workflowFiles?: string[]
+  verifyCriteria: unknown[] | null
+  feedbackSeen?: string[]
+  feedbackInFix?: Feedback['inFix']
+  feedbackWaiting?: boolean
 }
 
 type Placement<Member> = Member extends Entry ? Pick<Member, 'stage' | 'status'> : never
@@ -530,9 +543,78 @@ export function claimMoved(entry: PrEntry, { sha, at }: CommitStamp): void {
   dropOtherReview(entry, sha)
 }
 
+// True when the key is new for the claim and head, so the check is logged once.
+export function gateCheckLogged(entry: PrEntry, key: string): boolean {
+  const { claimedAt, claimedSha: sha } = entry
+  const current = entry.notified.gateChecks
+  const marker = current?.claimedAt === claimedAt && current?.sha === sha ? current : { claimedAt, sha, seen: [] }
+
+  entry.notified.gateChecks = marker
+
+  if (marker.seen.includes(key)) {
+    return false
+  }
+
+  marker.seen.push(key)
+  return true
+}
+
+export function noticed<Key extends keyof Notified>(entry: PrEntry, key: Key, value: Notified[Key]): void {
+  entry.notified[key] = value
+}
+
+export function authorRead(entry: PrEntry, author: GitHubLogin | null): void {
+  entry.author = author
+}
+
+export function labelsRead(entry: PrEntry, labels: string[]): void {
+  entry.stageLabels = labels
+}
+
+export function ciSettled(entry: PrEntry): void {
+  entry.ciPendingSince = null
+}
+
+// The stall counts from the first read that found CI pending.
+export function ciPendingSeen(entry: PrEntry, at: IsoTime): void {
+  entry.ciPendingSince = entry.ciPendingSince ?? at
+}
+
+// A GitHub approval counts from patchSince, so the same patch on a new head keeps its time.
+export function claimChecked(
+  entry: PrEntry,
+  { patchId, at, outOfScope, workflowFiles }: { patchId: string | null; at: IsoTime; outOfScope: string[]; workflowFiles: string[] },
+): void {
+  if (entry.patchSinceId !== patchId) {
+    entry.patchSinceId = patchId
+    entry.patchSince = at
+  }
+
+  entry.claimPatchId = patchId
+  entry.outOfScope = outOfScope
+  entry.workflowFiles = workflowFiles
+}
+
+export function headMovedSamePatch(entry: PrEntry, { sha, patchId }: { sha: string; patchId: string | null }): void {
+  if (!entry.verified) {
+    return
+  }
+
+  entry.verified.sha = sha
+  entry.claimedSha = sha
+
+  if (entry.approved?.patchId === patchId) {
+    entry.approved.sha = sha
+  }
+}
+
 // The result of the external review of the claimed head, or the reason there is none.
 export function reviewRead(entry: PrEntry, review: Review): void {
   entry.review = review
+}
+
+export function criteriaFixed(entry: PrEntry, criteria: unknown[]): void {
+  entry.verifyCriteria = criteria
 }
 
 // An entry with no review has no candidate to fix.
@@ -759,6 +841,14 @@ export function toMerged(entry: PrEntry, { mergeSha, pr, merged }: { mergeSha?: 
   entry.stage = 'merged'
   entry.status = null
   entry.fix = null
+}
+
+export function mergeCommitRead(entry: PrEntry, sha: string): void {
+  if (entry.merged) {
+    entry.merged.sha = sha
+  }
+
+  entry.mergeSha = sha
 }
 
 // For a running status whose run is gone: the driver restarted, or its
@@ -988,7 +1078,40 @@ export function approvalReviewError(entry: PrEntry, error: string | null): void 
   entry.approved = { ...entry.approved, reviewError: error }
 }
 
-// The status setters below write the stage and the status only, never the fix.
+export function githubApprovalWithdrawn(entry: PrEntry): void {
+  entry.approved = null
+}
+
+export function githubApprovalSeen(
+  entry: PrEntry,
+  { patchId, sha, at, by }: CommitStamp & { patchId: string | null; by: GitHubLogin | null },
+): void {
+  entry.approved = { patchId, sha, at, by, channel: 'github' }
+}
+
+export function noteTaken(entry: PrEntry): void {
+  entry.pendingNote = null
+}
+
+export function feedbackWaits(entry: PrEntry, waiting: boolean): void {
+  entry.feedbackWaiting = waiting
+}
+
+export function feedbackTaken(
+  entry: PrEntry,
+  { seen, comments }: { seen: string[]; comments: { id: string; commentId?: number | string | null; body: string }[] },
+): void {
+  entry.feedbackSeen = [...seen, ...comments.map((comment) => comment.id)]
+  entry.feedbackInFix = [
+    ...(entry.feedbackInFix ?? []),
+    ...comments.map((comment) => ({ id: comment.id, commentId: comment.commentId ?? null, body: comment.body.slice(0, 200) })),
+  ]
+
+  entry.feedbackWaiting = false
+}
+
+// The status setters below write the stage and the status, never the fix.
+// gateVerdict, mergeStarted and githubRefusedMerge write `gate` too.
 
 export function setStatus<At extends OpenStage>(entry: PrEntry, stage: At, status: Unstamped<StatusAt<At>>, at: IsoTime): void {
   write(entry, stage, status, at)
@@ -1027,6 +1150,8 @@ export function commandsEnded(entry: PrEntry, at: IsoTime): void {
 
 // The gate's verdict of this tick, live from its facts.
 export function gateVerdict(entry: PrEntry, verdict: StoredVerdict, facts: GateFacts, at: IsoTime): void {
+  entry.gate = verdict
+
   const status = verdictStatus(verdict, {
     head: facts.pr?.headRefOid ?? '',
     depsPending: facts.depsPending ?? [],
@@ -1039,6 +1164,19 @@ export function gateVerdict(entry: PrEntry, verdict: StoredVerdict, facts: GateF
   if (status) {
     write(entry, 'merge', status, at)
   }
+}
+
+export function mergeStarted(entry: PrEntry, { sha, at }: CommitStamp): void {
+  if (entry.gate) {
+    entry.gate.action = 'merge'
+  }
+
+  write(entry, 'merge', { kind: 'running', code: 'merge', sha }, at)
+}
+
+export function githubRefusedMerge(entry: PrEntry, { gate, error, at }: { gate: StoredVerdict; error: string; at: IsoTime }): void {
+  entry.gate = gate
+  write(entry, 'merge', { kind: 'needs-you', code: 'merge-refused', error }, at)
 }
 
 // The stored rule of decision 37, for a PR on merge that no gate run decides.

@@ -127,10 +127,13 @@ export async function sync(context: SyncContext, pr: RunPr): Promise<void> {
   }
 
   const githubPr = await context.github.viewPr(manifest, number, { reads: context.reads() })
-  entry.author = githubPr.author
+  transitions.authorRead(entry, githubPr.author)
   // What the PR really carries: a label removed or added by hand is put
   // right on the next label sync.
-  entry.stageLabels = githubPr.labels.filter((label) => context.ourLabel(label))
+  transitions.labelsRead(
+    entry,
+    githubPr.labels.filter((label) => context.ourLabel(label)),
+  )
 
   if (githubPr.state === 'MERGED') {
     await merged(context, pr, { number, from: entry.stage, githubPr })
@@ -193,8 +196,7 @@ async function merged(
   const mergeSha = await context.github.mergeCommit(manifest, number).catch(() => null)
 
   if (mergeSha) {
-    record.sha = mergeSha
-    entry.mergeSha = mergeSha
+    transitions.mergeCommitRead(entry, mergeSha)
     ledger.data.lastMerge = { id: pr.id, sha: mergeSha, at: now() }
   }
 
@@ -227,7 +229,7 @@ function reopened(context: SyncContext, pr: RunPr): void {
   transitions.toReopened(entry, context.now())
 
   if (note) {
-    entry.pendingNote = null
+    transitions.noteTaken(entry)
     applyNote(context.commandContext, pr.id, note, 'maintainer', { record: false })
   }
 }
@@ -239,12 +241,7 @@ async function headMoved(context: SyncContext, pr: RunPr, head: string): Promise
   const facts = await context.collectFacts(manifest, pr, entry, ledger, { reads: context.reads() })
 
   if (entry.verified && facts.pr?.headRefOid === head && facts.patchId === entry.verified.patchId) {
-    entry.verified.sha = head
-    entry.claimedSha = head
-
-    if (entry.approved?.patchId === facts.patchId) {
-      entry.approved.sha = head
-    }
+    transitions.headMovedSamePatch(entry, { sha: head, patchId: facts.patchId })
 
     const aligned = await context.worktree.alignWorktree(manifest, pr, head).catch(() => null)
 
@@ -279,27 +276,21 @@ export async function handleFeedback(context: SyncContext, pr: RunPr): Promise<v
   const fresh = (await context.github.feedbackFor(manifest, number, { reads: context.reads() })).filter((item) => !seen.has(item.id))
 
   if (fresh.length === 0) {
-    entry.feedbackWaiting = false
+    transitions.feedbackWaits(entry, false)
     reviewEnded(context, entry)
     return
   }
 
   const latest = fresh[fresh.length - 1].at
 
-  entry.feedbackWaiting = true
+  transitions.feedbackWaits(entry, true)
   reviewWaits(context, entry, latest)
 
   if (minutesSince(context, latest) < manifest.policy.feedbackQuietMinutes) {
     return
   }
 
-  entry.feedbackSeen = [...seen, ...fresh.map((item) => item.id)]
-  entry.feedbackInFix = [
-    ...(entry.feedbackInFix ?? []),
-    ...fresh.map((item) => ({ id: item.id, commentId: item.commentId ?? null, body: item.body.slice(0, 200) })),
-  ]
-
-  entry.feedbackWaiting = false
+  transitions.feedbackTaken(entry, { seen: [...seen], comments: fresh })
   say(pr.id, 'review-feedback', { comments: fresh.length })
   applyNote(context.commandContext, pr.id, feedbackNote(number, fresh), 'maintainer', { channel: 'github', record: false })
 }
