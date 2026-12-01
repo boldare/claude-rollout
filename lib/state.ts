@@ -53,10 +53,16 @@ export const FIX_REASONS = [
 ] as const
 export type FixReason = (typeof FIX_REASONS)[number]
 
+// Version 3 stores a fix without `text` and `firstRun`. Both stay optional until the ledger takes this shape.
 export interface Fix {
   reason: FixReason
+  // The reason in words, as the events and the fix prompt give it. Empty for a no-report fix.
+  text?: string
   note: string
   since: IsoTime
+  // The cut-off run was the first implement run, so with no session the next run is implement again.
+  // True only with the reason no-report.
+  firstRun?: boolean
 }
 
 // One brake, in two scopes: on a PR and on the rollout. The driver holds the
@@ -101,12 +107,14 @@ export type GateBlockCode = (typeof GATE_BLOCK_CODES)[number]
 
 // Every status code with the data its sentence needs. A code is added here
 // and nowhere else: the stage unions, the sentences and the tests follow.
+// An optional member holds a fact the stored ledger still keeps outside the status. Nothing writes it yet.
 export interface RunningDetails {
   'brief-write': { code: 'brief-write' }
   'brief-review': { code: 'brief-review' }
   implement: { code: 'implement' }
   fix: { code: 'fix'; reason: FixReason }
-  delegate: { code: 'delegate'; question: QuestionKind }
+  // `asked` is the question the delegate works on.
+  delegate: { code: 'delegate'; question: QuestionKind; asked?: Question | null }
   commands: { code: 'commands'; sha: string }
   verify: { code: 'verify'; sha: string }
   merge: { code: 'merge'; sha: string }
@@ -137,10 +145,12 @@ export interface NeedsYouDetails {
   'brief-questions': { code: 'brief-questions'; question: Question }
   decision: { code: 'decision'; question: Question }
   obstacle: { code: 'obstacle'; question: Question }
-  dispute: { code: 'dispute'; findings: string[]; text: string }
-  'attempts-exhausted': { code: 'attempts-exhausted'; role: BudgetRole; limit: number }
-  errors: { code: 'errors'; error: string; count: number }
-  closed: { code: 'closed' }
+  // `run` is the run that escalated. `note` is the fix note that waits for the ruling.
+  dispute: { code: 'dispute'; findings: string[]; text: string; run?: string | null; note?: string }
+  'attempts-exhausted': { code: 'attempts-exhausted'; role: BudgetRole; limit: number; run?: string | null }
+  errors: { code: 'errors'; error: string; count: number; run?: string | null }
+  // `from` is the needs-you status the close replaced, which the reopen brings back.
+  closed: { code: 'closed'; from?: Status | null }
   'code-scanning-alerts': { code: 'code-scanning-alerts'; alerts: string[] }
   approve: { code: 'approve' }
   review: { code: 'review'; stale: boolean }
@@ -270,21 +280,34 @@ export interface CommitStamp {
   at: IsoTime
 }
 
-// A READY report's claim, as the driver confirmed it on GitHub. The patch id is
-// null until pre-verify computes it. Verify and merge require it.
-export interface Claim extends CommitStamp {
-  patchId: string | null
+// What the driver knows of the head it checks.
+export interface Claim {
+  sha: string
+  // Null on a claim an older driver recorded.
+  at: IsoTime | null
+  ciPendingSince: IsoTime | null
+  outOfScope: string[]
+  workflowFiles: string[]
+  // The criteria fixed when the verifier of this head started.
+  criteria: VerifyCriterion[] | null
+  // The commands' pass, kept so a restart does not run them again. It holds for its own commit and command lists.
+  commands: (CommitStamp & { key: string }) | null
+  // What the driver's commands gave. It speaks for its own commit only.
+  results: (CommitStamp & { results: CommandRecord[] }) | null
 }
 
 // A PASS binds the patch, not the head: the same patch on a new head keeps it.
 export interface Verification extends CommitStamp {
-  patchId: string
-  run: string
+  // Null on a verification an older driver recorded with none. The gate accepts no such verification.
+  patchId: string | null
+  // Null when no run record proves which verifier passed it.
+  run: string | null
 }
 
 export interface Approval extends CommitStamp {
-  patchId: string
-  channel: Channel
+  patchId: string | null
+  // Null on an approval from before channels.
+  channel: Channel | null
   // The login that approved, a maintainer's on GitHub or the driver's own for
   // rollout approve. Null while the driver does not know it.
   by: GitHubLogin | null
@@ -299,9 +322,10 @@ export interface Merged {
   at: IsoTime
   // Null when GitHub did not give the merge commit back.
   sha: string | null
-  // Where the PR was when it merged, so a merge before verification stays visible.
-  from: OpenStage
-  verified: boolean
+  // Where the PR was when it merged, so a merge before verification stays visible. This and `verified`
+  // are null on a merge outside the driver that an older driver recorded.
+  from: OpenStage | null
+  verified: boolean | null
 }
 
 export interface Finding {
@@ -529,81 +553,278 @@ export interface TraceRecord {
   error: string | null
 }
 
+// A READY or BLOCKED report as the agent gave it. A BLOCKED report and an older driver's report lack most members.
+export interface ReadyReport {
+  status: 'READY' | 'BLOCKED'
+  summary: string
+  pr?: number
+  headSha?: string
+  checks?: { name: string; conclusion: string }[]
+  localVerification?: { command: string; result: string }[]
+  checklist?: { item: string; status: CriterionResult; evidence: string }[]
+  expected?: { claim: string; observed: string }[]
+  filesChanged?: string[]
+  changeset?: string
+  deviations?: { file: string; reason: string }[]
+  gates?: { command: string; exitCode: number; tail: string }[]
+  blocked?: { kind: QuestionKind; question: string; evidence: string }
+  addressed?: { id: string; action: string; outcome?: 'fixed' | 'disputed' }[]
+}
+
+export interface VerifyCriterion {
+  id: string
+  level: CriterionLevel
+  text: string
+}
+
+export interface CommandRecord {
+  command: string
+  stage: 'ready' | 'preVerify'
+  level: CriterionLevel
+  result: 'pass' | 'fail'
+  summary: string
+  tail: string
+  changes: string[]
+}
+
+// One verdict as recordVerdict keeps it. A record an older driver wrote can lack every member but the verdict and its commit.
+export interface VerdictRecord {
+  verdict: VerdictValue
+  sha: string
+  summary?: string
+  checklist?: { item: string; status: CriterionResult; evidence: string }[]
+  blocking?: string[]
+  nonBlocking?: string[]
+  // The record keeps each re-checked finding's text, answer and review key, because the next FAIL renumbers.
+  recheck?: {
+    id: string
+    status: RecheckResult
+    evidence: string
+    finding: string | null
+    answer: Finding['answer']
+    fromReview: string | null
+  }[]
+  criteria?: (VerifyCriterion & { result: CriterionResult; evidence: string })[]
+  external?: CandidateAnswer[]
+  at?: IsoTime
+  run?: string
+}
+
+export interface DelegateAnswer {
+  at: IsoTime
+  kind: QuestionKind
+  question: string
+  decision: DelegateResult
+  answer: string
+  planRefs: string[]
+  reasoning: string
+  run: string
+}
+
+export interface HandledFeedback {
+  id: string
+  body: string
+  action: string | null
+  sha: string
+  at: IsoTime
+}
+
+// How long the driver waits after runs that failed.
+export interface Backoff {
+  failures: number
+  until: IsoTime | null
+}
+
 export interface NoteRecord {
   at: IsoTime
   by: Subset<Actor, 'maintainer' | 'delegate'>
   channel: Channel
   text: string
-  // What it answered, when the PR waited on a question or a dispute.
-  answers: NeedsYouCode | null
-  // The run that first read it. Null while it waits in the queue.
+  // What the note answered: the kind and the text of the question, which the prompts list. Null when nothing was asked.
+  answers: { kind: string; question: string | null } | null
+  // The run that first read it. Null while it waits.
   run: string | null
+}
+
+// The notes of the maintainer and of the delegate.
+export interface Notes {
+  // The text the next writing agent gets. A note from a review on GitHub is queued with no record.
+  queued: string | null
+  // The last 20 notes as they came.
+  records: NoteRecord[]
+}
+
+// What the delegate did for this PR. The question it works on lives in the status `running: delegate`.
+export interface DelegateRecord {
+  runs: number
+  lastQuestion: string | null
+  limitNotified: boolean
+  // The last 20.
+  answers: DelegateAnswer[]
+}
+
+// What the driver already said about the PR, so it says each thing once.
+export interface Notified {
+  gateChecks: { claimedAt: IsoTime | null; sha: string | null; seen: string[] } | null
+  codeScanningUnavailable: boolean
+  codeScanningWait: string | null
+  approval: string | null
+  githubBlocked: string | null
+  ready: string | null
+  wouldMerge: string | null
+}
+
+// What the brief's agents left for the later stages. Both lists are empty for a brief written by hand.
+export interface Brief {
+  scope: string[]
+  heads: Head[]
+}
+
+// The driver's own labels on the PR, as GitHub last showed them.
+export interface Labels {
+  set: string[]
+  error: string | null
+}
+
+// The maintainer's review comments on the PR.
+export interface Feedback {
+  seen: string[]
+  inFix: { id: string; commentId: number | string | null; body: string }[]
+  // The last 50.
+  handled: HandledFeedback[]
+  waiting: boolean
+}
+
+// The implementer's session, and the last cost an agent reported for it. Claude Code reports a resumed
+// session's cost from the session's start.
+export interface Session {
+  id: string
+  costUsd: number
+}
+
+// The patch the claim check last computed, and when the driver first saw it. It outlives a head:
+// a rebase with the same patch keeps both, so an approval on GitHub given before the rebase still counts.
+export interface Patch {
+  id: string | null
+  since: IsoTime
+}
+
+// The findings of the last FAIL, with the implementer's answers.
+export interface Findings {
+  at: IsoTime
+  items: Finding[]
+}
+
+// The gate's last verdict.
+export interface GateVerdict {
+  action: string
+  code: string
+  reasons: string[]
+  mergeState: string | null
+  sha: string | null
+  at: IsoTime | null
+  after: number | null
 }
 
 // What every entry carries, whatever its stage.
 export interface EntryBase<At extends Stage = Stage> {
   stage: At
+
+  // The whole entry.
   attempts: Record<BudgetRole, number>
   refunds: number
-  failures: number
+  backoff: Backoff
+  tickErrors: number
   hold: Hold | null
-  notes: NoteRecord[]
   costUsd: number
-  author: GitHubLogin | null
   lastError: string | null
+  modelRaised: boolean
+  notified: Notified
+  notes: Notes
+  delegate: DelegateRecord
+  // The last 10.
+  verdicts: VerdictRecord[]
+  // The head whose commands left a worktree the driver still has to clean up.
+  commandsCleanup: string | null
+
+  // The brief.
+  brief: Brief
+
+  // The PR on GitHub.
+  author: GitHubLogin | null
+  labels: Labels
+  feedback: Feedback
+  review: Review | null
+  reviewMemory: ReviewMemory | null
+  trace: TraceRecord | null
+
+  // The implementer and its patch.
+  session: Session | null
+  // The implementer's last report, READY or BLOCKED.
+  report: ReadyReport | null
+  // The READY report in `report` still waits to be checked against GitHub.
+  reportUnchecked: boolean
+  findings: Findings | null
+  patch: Patch | null
+  approval: Approval | null
+  gate: GateVerdict | null
+
+  // The claim.
+  claim: Claim | null
 }
 
 export interface BriefEntry extends EntryBase<'brief'> {
   status: BriefStatus
   pr: null
   answers: { question: string | null; answer: string }[]
+  // The heads a preview merge of the dependencies conflicted on.
+  previewConflict: string | null
 }
 
-// A fix is owed exactly when `fix` is set. Without one the next run is the first implement run.
 export interface ImplementEntry extends EntryBase<'implement'> {
   status: ImplementStatus
   pr: number | null
-  sessionId: string | null
+  // A fix is owed exactly when `fix` is set.
   fix: Fix | null
-  findings: Finding[]
-  claim: Claim | null
 }
 
 export interface PreVerifyEntry extends EntryBase<'pre-verify'> {
   status: PreVerifyStatus
   pr: number
-  sessionId: string | null
-  claim: Claim
-  // The commands' pass for this head, kept so a restart does not run them again.
-  commands: (CommitStamp & { key: string }) | null
 }
 
 export interface VerifyEntry extends EntryBase<'verify'> {
   status: VerifyStatus
   pr: number
-  sessionId: string | null
-  claim: Claim & { patchId: string }
-  findings: Finding[]
 }
 
 export interface MergeEntry extends EntryBase<'merge'> {
   status: MergeStatus
   pr: number
-  sessionId: string | null
-  claim: Claim & { patchId: string }
-  verification: Verification
-  approval: Approval | null
+  // Null only on an entry an older driver left on merge with none. The writer places no PR on merge without one.
+  verification: Verification | null
 }
 
 export interface MergedEntry extends EntryBase<'merged'> {
   status: null
   pr: number | null
-  merged: Merged
+  // The verification the PR merged with.
+  verification: Verification | null
+  // Null on a dependency outside the run, and on an older merge with no merge event.
+  merged: Merged | null
 }
 
 // Entry and Ledger are the shape the stored ledger moves to. Version 3 takes
 // only an entry's stage and status from it, so the comments on its members describe that later shape.
 export type Entry = BriefEntry | ImplementEntry | PreVerifyEntry | VerifyEntry | MergeEntry | MergedEntry
+
+export type EntryAt<At extends Stage> = Extract<Entry, { stage: At }>
+
+// What a stage holds on top of what every entry carries.
+export type Own<At extends Stage> = Omit<EntryAt<At>, keyof EntryBase>
+
+// What the writer asks for when it places a PR. A PR goes on merge only with a verification.
+export type Placed<At extends Stage> = At extends 'merge' ? Own<'merge'> & { verification: Verification } : Own<At>
 
 // How a run ended, by role. Every result has one row in the transition table.
 export type RunFailure = 'stopped' | 'transient' | 'account-limit' | 'session-missing' | 'error'
@@ -616,12 +837,29 @@ export type DelegateResult = 'answer' | 'escalate' | 'failed' | 'dropped'
 
 // One run in the ledger. `process` lets the next driver end a run that outlived the last one.
 export interface RunRecord {
-  run: string
   id: string
   role: Role
-  startedAt: IsoTime
+  step: 'write' | 'review' | null
+  reason: string | null
+  startedAt: IsoTime | null
   endedAt: IsoTime | null
-  process: { pid: number; startTime: string } | { container: string } | null
+  effort: string | null
+  model: string | null
+  requestedModel: string | null
+  resume: boolean | null
+  log: string
+  ok: boolean | null
+  result: string | null
+  costUsd: number | null
+  seconds: number | null
+  awakeSeconds: number | null
+  denials: number | null
+  stopped: boolean
+  error: string | null
+  // Only endRun writes it.
+  sha?: string | null
+  // Only a run that has not ended gets one.
+  process?: { pid: number; startTime: string } | { container: string } | null
 }
 
 export const COMMANDS = ['approve', 'note', 'retry', 'hold', 'release'] as const
@@ -637,10 +875,10 @@ export type CommandEffect =
   | { applies: false; reason: string; instead: string | null }
 
 export interface Ledger {
-  version: 3
+  version: 4
   prs: Record<string, Entry>
   runs: Record<string, RunRecord>
   hold: Hold | null
   githubUnavailable: { since: IsoTime; notified: boolean } | null
-  lastMerge: (CommitStamp & { id: string; baseRedNotified: boolean }) | null
+  lastMerge: (CommitStamp & { id: string; checked?: string }) | null
 }
