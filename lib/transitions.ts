@@ -1,11 +1,9 @@
 import { GATE_BLOCK_CODES, QUESTION_KINDS, ROLES, STAGE_STATUSES } from './state.ts'
 import type {
-  Approval,
-  BriefEntry,
   BudgetRole,
+  Channel,
   CommitStamp,
   Entry,
-  EntryBase,
   Fix,
   FixReason,
   GateBlockCode,
@@ -19,7 +17,6 @@ import type {
   NeedsYouCode,
   NeedsYouDetails,
   OpenStage,
-  PreVerifyEntry,
   Question,
   QuestionKind,
   Review,
@@ -31,7 +28,6 @@ import type {
   Status,
   StatusAt,
   TraceRecord,
-  Verification,
   WaitingDetails,
   WaitingOf,
 } from './state.ts'
@@ -41,12 +37,10 @@ import type {
 type Blocked = Pick<Question, 'evidence' | 'run'> & { kind: QuestionKind | 'closed' | 'gate'; question: string }
 
 // Version 2 records no run, and no patch id until pre-verify computed one.
-type StoredVerification = Pick<Verification, 'sha' | 'at'> & { patchId?: string | null }
+type StoredVerification = CommitStamp & { patchId?: string | null }
 
-// A stored run record, as far as the migration reads it. A record of version 3
-// still has its step. Only RunRecord in state.ts has none, because the brief's
-// two steps are running codes there. A record that endRun made with no start
-// has no start time.
+// A stored run record, as far as the migration reads it. A record that endRun
+// made with no start has no start time.
 export type StoredRun = Pick<RunRecord, 'id' | 'role'> & {
   step?: 'write' | 'review' | null
   startedAt?: RunRecord['startedAt'] | null
@@ -68,12 +62,12 @@ interface StoredVerdict {
 
 // Version 2 keeps no channel on an approval from before channels. Older
 // records lack `by`, `review` and `reviewError`.
-type StoredApproval = Pick<Approval, 'sha' | 'at'> & {
+type StoredApproval = CommitStamp & {
   patchId?: string | null
-  channel?: Approval['channel']
-  by?: Approval['by']
-  review?: Approval['review']
-  reviewError?: Approval['reviewError']
+  channel?: Channel
+  by?: GitHubLogin | null
+  review?: number | null
+  reviewError?: string | null
 }
 
 // A note as version 2 records it: what it answered is the question's kind and text.
@@ -100,7 +94,7 @@ interface GateFacts {
 interface StoredFields {
   fix: Fix | null
   hold: Hold | null
-  attempts: EntryBase['attempts']
+  attempts: Record<BudgetRole, number>
   escalationRun: string | null
   fixReason?: string
   fixNote?: string
@@ -125,7 +119,7 @@ interface StoredFields {
   claimedAt: IsoTime | null
   claimPatchId?: string | null
   ciPendingSince?: IsoTime | null
-  briefAnswers: BriefEntry['answers']
+  briefAnswers: { question: string | null; answer: string }[]
   briefScope?: string[]
   briefHeads: Head[]
   briefAt?: IsoTime
@@ -134,9 +128,9 @@ interface StoredFields {
   failStreak?: number
   tickErrors?: number
   gate?: StoredVerdict | null
-  lastError: EntryBase['lastError']
+  lastError: string | null
   mergeSha?: string
-  commands: PreVerifyEntry['commands']
+  commands: (CommitStamp & { key: string }) | null
   // The needs-you status a close replaced, which the reopen brings back.
   closedFrom?: Status | null
   // Missing on a merge an older driver recorded, and on a dependency outside the run.
