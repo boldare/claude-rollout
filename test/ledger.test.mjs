@@ -12,7 +12,6 @@ import {
   LEDGER_VERSION,
   lockHolder,
   migrate,
-  MIGRATIONS,
   openLedger,
   parseTickNote,
   postCommand,
@@ -22,13 +21,13 @@ import {
   reserveRunName,
   startRun,
   tickNote,
-  versionTwoPr,
   watchInbox,
   withDefaults,
 } from '../lib/ledger.mjs'
 import { loadManifest } from '../lib/manifest.mjs'
+import { MIGRATIONS, stateOf, versionTwoPr } from '../lib/migrations.ts'
 import { runRecords, runsFromEvents, runsFromLedger } from '../lib/runs.mjs'
-import { recordAnswers, recordFindings, stateOf } from '../lib/transitions.ts'
+import { recordAnswers, recordFindings } from '../lib/transitions.ts'
 import { liveness, prDetail, readEvents } from '../lib/view.mjs'
 import { at, makeRollout } from './fixtures.mjs'
 

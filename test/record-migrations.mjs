@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { MIGRATIONS } from '../lib/ledger.mjs'
+import { MIGRATIONS } from '../lib/migrations.ts'
 import { migrationCases, toVersionThree } from './migration-ledgers.mjs'
 
 // node test/record-migrations.mjs [--out <dir>]
