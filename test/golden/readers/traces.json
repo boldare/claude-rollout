@@ -1,0 +1,4372 @@
+{
+  "B01": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "B01",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "brief",
+      "status": "running",
+      "code": "brief-write"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 1,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "B01-01-brief-write",
+        "role": "brief",
+        "step": "write",
+        "effort": "high",
+        "model": null,
+        "sha": null,
+        "started_at": "2032-02-03T10:40:00.000Z",
+        "ended_at": null,
+        "seconds": null,
+        "cost_usd": 0,
+        "ok": null,
+        "result": null
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "brief": 0
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "B02": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "B02",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "brief",
+      "status": "running",
+      "code": "brief-review"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 1,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "B02-01-brief-write",
+        "role": "brief",
+        "step": "write",
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T10:40:00.000Z",
+        "ended_at": "2032-02-03T10:50:00.000Z",
+        "seconds": 600,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "written"
+      },
+      {
+        "run": "B02-01-brief-review",
+        "role": "brief",
+        "step": "review",
+        "effort": "high",
+        "model": null,
+        "sha": null,
+        "started_at": "2032-02-03T10:52:00.000Z",
+        "ended_at": null,
+        "seconds": null,
+        "cost_usd": 0,
+        "ok": null,
+        "result": null
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "brief": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "B03": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "B03",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "brief",
+      "status": "running",
+      "code": "delegate"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 1,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "B03-01-brief-write",
+        "role": "brief",
+        "step": "write",
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T10:40:00.000Z",
+        "ended_at": "2032-02-03T10:50:00.000Z",
+        "seconds": 600,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "written"
+      },
+      {
+        "run": "B03-01-brief-review",
+        "role": "brief",
+        "step": "review",
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T10:51:00.000Z",
+        "ended_at": "2032-02-03T11:05:00.000Z",
+        "seconds": 840,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "questions"
+      },
+      {
+        "run": "B03-02-delegate",
+        "role": "delegate",
+        "step": null,
+        "effort": "high",
+        "model": null,
+        "sha": null,
+        "started_at": "2032-02-03T11:10:00.000Z",
+        "ended_at": null,
+        "seconds": null,
+        "cost_usd": 0,
+        "ok": null,
+        "result": null
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "brief": 1.5,
+        "delegate": 0
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "B04": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "B04",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "brief",
+      "status": "waiting",
+      "code": "dependencies"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "B05": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "B05",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "brief",
+      "status": "waiting",
+      "code": "dependencies-merge"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "B06": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "B06",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "brief",
+      "status": "waiting",
+      "code": "outside-dependency"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "B07": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "B07",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "brief",
+      "status": "waiting",
+      "code": "slot"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 1,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "B08": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "B08",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "brief",
+      "status": "waiting",
+      "code": "backoff"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 2,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "B09": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "B09",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "brief",
+      "status": "waiting",
+      "code": "held"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "B10": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "B10",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "brief",
+      "status": "needs-you",
+      "code": "brief-questions"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 1,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "B10-01-brief-write",
+        "role": "brief",
+        "step": "write",
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T11:30:00.000Z",
+        "ended_at": "2032-02-03T11:40:00.000Z",
+        "seconds": 600,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "written"
+      },
+      {
+        "run": "B10-01-brief-review",
+        "role": "brief",
+        "step": "review",
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T11:41:00.000Z",
+        "ended_at": "2032-02-03T11:49:00.000Z",
+        "seconds": 480,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "questions"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "brief": 1.5
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "B11": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "B11",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "brief",
+      "status": "needs-you",
+      "code": "attempts-exhausted"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 2,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "B11-01-brief-write",
+        "role": "brief",
+        "step": "write",
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T11:30:00.000Z",
+        "ended_at": "2032-02-03T11:40:00.000Z",
+        "seconds": 600,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": null
+      },
+      {
+        "run": "B11-02-brief-write",
+        "role": "brief",
+        "step": "write",
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T11:45:00.000Z",
+        "ended_at": "2032-02-03T11:59:00.000Z",
+        "seconds": 840,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": null
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "brief": 1.5
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "B12": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "B12",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "brief",
+      "status": "needs-you",
+      "code": "errors"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "B12-01-brief-write",
+        "role": "brief",
+        "step": "write",
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T11:30:00.000Z",
+        "ended_at": "2032-02-03T11:40:00.000Z",
+        "seconds": 600,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": null
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "brief": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I01": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I01",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "running",
+      "code": "implement"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 1,
+      "implement": 1,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "I01-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": null,
+        "sha": null,
+        "started_at": "2032-02-03T12:20:00.000Z",
+        "ended_at": null,
+        "seconds": null,
+        "cost_usd": 0,
+        "ok": null,
+        "result": null
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I02": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I02",
+      "number": 102,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "running",
+      "code": "fix"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 1,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "I02-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T12:20:00.000Z",
+        "ended_at": "2032-02-03T13:00:00.000Z",
+        "seconds": 2400,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "BLOCKED"
+      },
+      {
+        "run": "I02-02-fix",
+        "role": "fix",
+        "step": null,
+        "effort": "high",
+        "model": null,
+        "sha": null,
+        "started_at": "2032-02-03T13:20:00.000Z",
+        "ended_at": null,
+        "seconds": null,
+        "cost_usd": 0,
+        "ok": null,
+        "result": null
+      }
+    ],
+    "cost": {
+      "total_usd": 1.5,
+      "by_role": {
+        "implement": 0.75,
+        "fix": 0
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I03": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I03",
+      "number": 103,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "running",
+      "code": "delegate"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "I03-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T12:20:00.000Z",
+        "ended_at": "2032-02-03T13:30:00.000Z",
+        "seconds": 4200,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "BLOCKED"
+      },
+      {
+        "run": "I03-02-delegate",
+        "role": "delegate",
+        "step": null,
+        "effort": "high",
+        "model": null,
+        "sha": null,
+        "started_at": "2032-02-03T13:35:00.000Z",
+        "ended_at": null,
+        "seconds": null,
+        "cost_usd": 0,
+        "ok": null,
+        "result": null
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "delegate": 0
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I04": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I04",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "waiting",
+      "code": "dependencies"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I05": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I05",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "waiting",
+      "code": "outside-dependency"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I06": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I06",
+      "number": 106,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "waiting",
+      "code": "slot"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 1,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "I06-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T12:20:00.000Z",
+        "ended_at": "2032-02-03T13:40:00.000Z",
+        "seconds": 4800,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      }
+    ],
+    "cost": {
+      "total_usd": 4.75,
+      "by_role": {
+        "implement": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I07": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I07",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "waiting",
+      "code": "backoff"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I08": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I08",
+      "number": 108,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "waiting",
+      "code": "held"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I09": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I09",
+      "number": 109,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "needs-you",
+      "code": "decision"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "I09-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T14:00:00.000Z",
+        "ended_at": "2032-02-03T14:40:00.000Z",
+        "seconds": 2400,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "BLOCKED"
+      },
+      {
+        "run": "I09-02-delegate",
+        "role": "delegate",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T14:42:00.000Z",
+        "ended_at": "2032-02-03T14:51:00.000Z",
+        "seconds": 540,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "escalate"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "delegate": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I10": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I10",
+      "number": 110,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "needs-you",
+      "code": "obstacle"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "I10-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T14:00:00.000Z",
+        "ended_at": "2032-02-03T14:59:00.000Z",
+        "seconds": 3540,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "BLOCKED"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I11": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I11",
+      "number": 111,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "needs-you",
+      "code": "attempts-exhausted"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 4,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "I11-05-fix",
+        "role": "fix",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T14:40:00.000Z",
+        "ended_at": "2032-02-03T15:08:00.000Z",
+        "seconds": 1680,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "fix": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I12": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I12",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "needs-you",
+      "code": "errors"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "I12-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T14:00:00.000Z",
+        "ended_at": "2032-02-03T14:30:00.000Z",
+        "seconds": 1800,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": null
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "I13": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "I13",
+      "number": 113,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "implement",
+      "status": "needs-you",
+      "code": "closed"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "I13-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T14:00:00.000Z",
+        "ended_at": "2032-02-03T15:19:00.000Z",
+        "seconds": 4740,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "BLOCKED"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "P01": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "P01",
+      "number": 201,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "pre-verify",
+      "status": "running",
+      "code": "commands"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "P02": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "P02",
+      "number": null,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "pre-verify",
+      "status": "waiting",
+      "code": "github"
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "P03": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "P03",
+      "number": 203,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "pre-verify",
+      "status": "waiting",
+      "code": "ci"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "P04": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "P04",
+      "number": 204,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "pre-verify",
+      "status": "waiting",
+      "code": "code-scanning-pending"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "P05": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "P05",
+      "number": 205,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "pre-verify",
+      "status": "waiting",
+      "code": "external-review"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "P06": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "P06",
+      "number": 206,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "pre-verify",
+      "status": "waiting",
+      "code": "slot"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "P07": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "P07",
+      "number": 207,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "pre-verify",
+      "status": "waiting",
+      "code": "held"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "P08": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "P08",
+      "number": 208,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "pre-verify",
+      "status": "needs-you",
+      "code": "code-scanning-alerts"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "P09": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "P09",
+      "number": 209,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "pre-verify",
+      "status": "needs-you",
+      "code": "errors"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "P09-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T14:00:00.000Z",
+        "ended_at": "2032-02-03T15:20:00.000Z",
+        "seconds": 4800,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "P10": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "P10",
+      "number": 210,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "pre-verify",
+      "status": "needs-you",
+      "code": "closed"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "P10-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T14:00:00.000Z",
+        "ended_at": "2032-02-03T15:20:00.000Z",
+        "seconds": 4800,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "V01": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "V01",
+      "number": 301,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "verify",
+      "status": "running",
+      "code": "verify"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 1,
+      "verify": 2
+    },
+    "runs": [
+      {
+        "run": "V01-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "0ddba11a0ddba11a0ddba11a0ddba11a0ddba11a",
+        "started_at": "2032-02-03T15:20:00.000Z",
+        "ended_at": "2032-02-03T16:00:00.000Z",
+        "seconds": 2400,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "V01-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "0ddba11a0ddba11a0ddba11a0ddba11a0ddba11a",
+        "started_at": "2032-02-03T16:05:00.000Z",
+        "ended_at": "2032-02-03T16:20:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "FAIL"
+      },
+      {
+        "run": "V01-03-fix",
+        "role": "fix",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:21:00.000Z",
+        "ended_at": "2032-02-03T16:34:00.000Z",
+        "seconds": 780,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "V01-04-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": null,
+        "sha": null,
+        "started_at": "2032-02-03T16:40:00.000Z",
+        "ended_at": null,
+        "seconds": null,
+        "cost_usd": 0,
+        "ok": null,
+        "result": null
+      }
+    ],
+    "cost": {
+      "total_usd": 6.5,
+      "by_role": {
+        "implement": 0.75,
+        "fix": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [
+      {
+        "run": "V01-02-verify",
+        "sha": "0ddba11a0ddba11a0ddba11a0ddba11a0ddba11a",
+        "at": "2032-02-03T16:20:00.000Z",
+        "verdict": "FAIL",
+        "blocking": 1,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "run": 77,
+      "skipped": null,
+      "reused_from": "0ddba11a0ddba11a0ddba11a0ddba11a0ddba11a",
+      "findings": 3,
+      "candidates": 2
+    },
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "V02": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "V02",
+      "number": 302,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "verify",
+      "status": "waiting",
+      "code": "slot"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "V03": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "V03",
+      "number": 303,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "verify",
+      "status": "waiting",
+      "code": "backoff"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 2
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "V04": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "V04",
+      "number": 304,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "verify",
+      "status": "waiting",
+      "code": "held"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "V05": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "V05",
+      "number": 305,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "verify",
+      "status": "needs-you",
+      "code": "dispute"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 1,
+      "verify": 2
+    },
+    "runs": [
+      {
+        "run": "V05-04-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:20:00.000Z",
+        "ended_at": "2032-02-03T16:32:00.000Z",
+        "seconds": 720,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "FAIL"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "verify": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [
+      {
+        "run": "V05-04-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T16:32:00.000Z",
+        "verdict": "FAIL",
+        "blocking": 1,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "V06": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "V06",
+      "number": 306,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "verify",
+      "status": "needs-you",
+      "code": "attempts-exhausted"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 3
+    },
+    "runs": [
+      {
+        "run": "V06-03-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:20:00.000Z",
+        "ended_at": "2032-02-03T16:33:00.000Z",
+        "seconds": 780,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": null
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "verify": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "V07": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "V07",
+      "number": 307,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "verify",
+      "status": "needs-you",
+      "code": "errors"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [
+      {
+        "run": "V07-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:20:00.000Z",
+        "ended_at": "2032-02-03T16:30:00.000Z",
+        "seconds": 600,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": null
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "verify": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "V08": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "V08",
+      "number": 308,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "verify",
+      "status": "needs-you",
+      "code": "closed"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 1,
+      "verify": 2
+    },
+    "runs": [
+      {
+        "run": "V08-04-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:20:00.000Z",
+        "ended_at": "2032-02-03T16:32:00.000Z",
+        "seconds": 720,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "FAIL"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "verify": 0.75
+      }
+    },
+    "verified": null,
+    "verifications": [
+      {
+        "run": "V08-04-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T16:32:00.000Z",
+        "verdict": "FAIL",
+        "blocking": 1,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M01": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M01",
+      "number": 401,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "running",
+      "code": "merge"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M01-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M01-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:40:00.000Z",
+        "seconds": 1200,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M01-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": {
+      "channel": null,
+      "by": null,
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:50:00.000Z",
+      "github_review": null
+    },
+    "merged": null,
+    "missing": [
+      {
+        "field": "approval.by",
+        "reason": "the approval holds no login"
+      },
+      {
+        "field": "approval.github_review",
+        "reason": "the approval was recorded before the driver stored its GitHub review"
+      }
+    ]
+  },
+  "M02": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M02",
+      "number": 402,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "waiting",
+      "code": "dependencies"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M02-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M02-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M02-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M03": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M03",
+      "number": 403,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "waiting",
+      "code": "ci"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M03-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M03-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M03-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M04": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M04",
+      "number": 404,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "waiting",
+      "code": "base-red"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M04-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M04-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M04-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M05": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M05",
+      "number": 405,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "waiting",
+      "code": "base-pending"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M05-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M05-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M05-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M06": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M06",
+      "number": 406,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "waiting",
+      "code": "gate-pending"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M06-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M06-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M06-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M07": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M07",
+      "number": 407,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "waiting",
+      "code": "mergeable-unknown"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M07-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M07-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": null,
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M07-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M08": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M08",
+      "number": 408,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "waiting",
+      "code": "github-merge-state"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M08-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M08-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M08-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M09": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M09",
+      "number": 409,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "waiting",
+      "code": "code-scanning-pending"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M09-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M09-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M09-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M10": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M10",
+      "number": 410,
+      "base": "main",
+      "author": "widget-lead"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "waiting",
+      "code": "merge-delay"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M10-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M10-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M10-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": {
+      "channel": "inbox",
+      "by": "widget-lead",
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T18:15:00.000Z",
+      "github_review": 4242
+    },
+    "merged": null,
+    "missing": []
+  },
+  "M11": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M11",
+      "number": 411,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "waiting",
+      "code": "queued"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M11-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M11-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M11-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M12": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M12",
+      "number": 412,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "waiting",
+      "code": "review-in-progress"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M12-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M12-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M12-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M13": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M13",
+      "number": 413,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "waiting",
+      "code": "held"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M13-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M13-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M13-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M14": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M14",
+      "number": 414,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "needs-you",
+      "code": "approve"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M14-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M14-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M14-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M15": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M15",
+      "number": 415,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "needs-you",
+      "code": "review"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M15-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M15-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M15-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": {
+      "channel": "inbox",
+      "by": "widget-lead",
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:50:00.000Z",
+      "github_review": null
+    },
+    "merged": null,
+    "missing": []
+  },
+  "M16": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M16",
+      "number": 416,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "needs-you",
+      "code": "changes-requested"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M16-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M16-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M16-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M17": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M17",
+      "number": 417,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "needs-you",
+      "code": "merge-by-hand"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M17-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M17-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M17-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M18": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M18",
+      "number": 418,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "needs-you",
+      "code": "github-blocked"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M18-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M18-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M18-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M19": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M19",
+      "number": 419,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "needs-you",
+      "code": "merge-refused"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M19-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M19-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M19-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M20": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M20",
+      "number": 420,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "needs-you",
+      "code": "gate-blocked"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M20-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M20-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M20-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M21": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M21",
+      "number": 421,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "needs-you",
+      "code": "code-scanning-alerts"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M21-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M21-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M21-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M22": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M22",
+      "number": 422,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "needs-you",
+      "code": "errors"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M22-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M22-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M22-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "M23": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "M23",
+      "number": 423,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merge",
+      "status": "needs-you",
+      "code": "closed"
+    },
+    "head": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "M23-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T16:50:00.000Z",
+        "ended_at": "2032-02-03T17:08:00.000Z",
+        "seconds": 1080,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "M23-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "started_at": "2032-02-03T17:20:00.000Z",
+        "ended_at": "2032-02-03T17:35:00.000Z",
+        "seconds": 900,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+      "patch_id": "patch-5ca1ab1e",
+      "at": "2032-02-03T17:40:00.000Z"
+    },
+    "verifications": [
+      {
+        "run": "M23-02-verify",
+        "sha": "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e",
+        "at": "2032-02-03T17:40:00.000Z",
+        "verdict": "PASS",
+        "blocking": 0,
+        "criteria": [],
+        "rechecks": []
+      }
+    ],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "D01": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "D01",
+      "number": 501,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merged",
+      "status": null,
+      "code": null
+    },
+    "head": "beadfeedbeadfeedbeadfeedbeadfeedbeadfeed",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [
+      {
+        "run": "D01-01-implement",
+        "role": "implement",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "beadfeedbeadfeedbeadfeedbeadfeedbeadfeed",
+        "started_at": "2032-02-03T09:10:00.000Z",
+        "ended_at": "2032-02-03T09:35:00.000Z",
+        "seconds": 1500,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "READY"
+      },
+      {
+        "run": "D01-02-verify",
+        "role": "verify",
+        "step": null,
+        "effort": "high",
+        "model": "claude-opus",
+        "sha": "beadfeedbeadfeedbeadfeedbeadfeedbeadfeed",
+        "started_at": "2032-02-03T09:45:00.000Z",
+        "ended_at": "2032-02-03T09:58:00.000Z",
+        "seconds": 780,
+        "cost_usd": 0.75,
+        "ok": true,
+        "result": "PASS"
+      }
+    ],
+    "cost": {
+      "total_usd": 3,
+      "by_role": {
+        "implement": 0.75,
+        "verify": 0.75
+      }
+    },
+    "verified": {
+      "sha": "beadfeedbeadfeedbeadfeedbeadfeedbeadfeed",
+      "patch_id": "patch-d01",
+      "at": "2032-02-03T10:00:00.000Z"
+    },
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": {
+      "channel": "inbox",
+      "by": "widget-lead",
+      "sha": "beadfeedbeadfeedbeadfeedbeadfeedbeadfeed",
+      "patch_id": "patch-d01",
+      "at": "2032-02-03T10:02:00.000Z",
+      "github_review": 4101
+    },
+    "merged": {
+      "sha": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+      "at": "2032-02-03T10:12:00.000Z",
+      "by": "driver"
+    },
+    "missing": []
+  },
+  "D02": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "D02",
+      "number": 502,
+      "base": "main",
+      "author": "widget-agent"
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merged",
+      "status": null,
+      "code": null
+    },
+    "head": "c0debabec0debabec0debabec0debabec0debabe",
+    "attempts": {
+      "brief": 0,
+      "implement": 1,
+      "fix": 0,
+      "verify": 1
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": {
+      "sha": "facade00facade00facade00facade00facade00",
+      "at": "2032-02-03T10:20:00.000Z",
+      "by": "github"
+    },
+    "missing": []
+  },
+  "D03": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "D03",
+      "number": 503,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merged",
+      "status": null,
+      "code": null
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  },
+  "D04": {
+    "schema_version": 1,
+    "updated_at": "2032-02-04T01:40:00.000Z",
+    "pr": {
+      "id": "D04",
+      "number": 504,
+      "base": "main",
+      "author": null
+    },
+    "policy": {
+      "merge": "human",
+      "approval": "github"
+    },
+    "place": {
+      "stage": "merged",
+      "status": null,
+      "code": null
+    },
+    "head": null,
+    "attempts": {
+      "brief": 0,
+      "implement": 0,
+      "fix": 0,
+      "verify": 0
+    },
+    "runs": [],
+    "cost": {
+      "total_usd": 0,
+      "by_role": {}
+    },
+    "verified": null,
+    "verifications": [],
+    "review": null,
+    "review_findings": [],
+    "approval": null,
+    "merged": null,
+    "missing": []
+  }
+}

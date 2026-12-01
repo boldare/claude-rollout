@@ -1,0 +1,42 @@
+=== I02
+Message from the rollout driver about PR I02 ("feat: I02 fixes after an answer that an older driver recorded"), reason: **answer from the maintainer**.
+
+Keep the v1 endpoint behind a flag.
+
+Current PR: #102. Current PR head on GitHub: unknown.
+
+Continue with the same protocol you were given at the start of this session (the brief is in your first message): fix what is needed, verify locally (step 3), commit and push to `feat/i02` only, wait for CI on the new head (step 6), run the self-check (step 7) and finish with a fresh structured report: READY with the new `headSha`, or BLOCKED.
+
+Your run ends when your turn ends, and what you write then is your final report. So never end a turn to wait. Nothing brings you back later, neither a background command nor a background subagent. Run long commands in the foreground, and split a long recipe into calls that each fit the Bash timeout of 600000 ms. Wait for CI in the foreground too.
+
+Writing rules for this rollout, for the whole PR (also parts you are not asked about): comments only where they explain why or a non-obvious constraint, never restating code or narrating the change. Short prose. No semicolons in comments, docs, the changeset or the PR text: a period and a new sentence instead. When a fix changes a rule or a behaviour, search the files this PR changes and the PR description for the old one. Update every sentence that still states it. This never widens the expected files. Every claim in the PR text, a doc or a comment holds on every path it covers, or names the condition or step it needs.
+=== I06
+Message from the rollout driver about PR I06 ("feat: I06 owes a fix for red CI, with a queued note, a session and review comments"), reason: **CI is red**.
+
+Failing checks on 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e:
+- test
+
+Start from `gh run view <run-id> --log-failed`.
+
+Also keep the old flag working.
+
+Current PR: #106. Current PR head on GitHub: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e.
+
+Continue with the same protocol you were given at the start of this session (the brief is in your first message): fix what is needed, verify locally (step 3), commit and push to `feat/i06` only, wait for CI on the new head (step 6), run the self-check (step 7) and finish with a fresh structured report: READY with the new `headSha`, or BLOCKED.
+
+Your run ends when your turn ends, and what you write then is your final report. So never end a turn to wait. Nothing brings you back later, neither a background command nor a background subagent. Run long commands in the foreground, and split a long recipe into calls that each fit the Bash timeout of 600000 ms. Wait for CI in the foreground too.
+
+Writing rules for this rollout, for the whole PR (also parts you are not asked about): comments only where they explain why or a non-obvious constraint, never restating code or narrating the change. Short prose. No semicolons in comments, docs, the changeset or the PR text: a period and a new sentence instead. When a fix changes a rule or a behaviour, search the files this PR changes and the PR description for the old one. Update every sentence that still states it. This never widens the expected files. Every claim in the PR text, a doc or a comment holds on every path it covers, or names the condition or step it needs.
+=== I11
+Message from the rollout driver about PR I11 ("feat: I11 ran out of fix attempts on a FAIL"), reason: **verifier findings**.
+
+An independent verifier rejected the PR. Blocking findings:
+- F1: the importer drops the last line of a file without a newline.
+
+Current PR: #111. Current PR head on GitHub: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e.
+
+Continue with the same protocol you were given at the start of this session (the brief is in your first message): fix what is needed, verify locally (step 3), commit and push to `feat/i11` only, wait for CI on the new head (step 6), run the self-check (step 7) and finish with a fresh structured report: READY with the new `headSha`, or BLOCKED.
+
+Your run ends when your turn ends, and what you write then is your final report. So never end a turn to wait. Nothing brings you back later, neither a background command nor a background subagent. Run long commands in the foreground, and split a long recipe into calls that each fit the Bash timeout of 600000 ms. Wait for CI in the foreground too.
+
+Writing rules for this rollout, for the whole PR (also parts you are not asked about): comments only where they explain why or a non-obvious constraint, never restating code or narrating the change. Short prose. No semicolons in comments, docs, the changeset or the PR text: a period and a new sentence instead. When a fix changes a rule or a behaviour, search the files this PR changes and the PR description for the old one. Update every sentence that still states it. This never widens the expected files. Every claim in the PR text, a doc or a comment holds on every path it covers, or names the condition or step it needs.

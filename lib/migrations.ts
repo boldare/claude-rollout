@@ -5,21 +5,35 @@ import { basename } from 'node:path'
 import { GATE_BLOCK_CODES, QUESTION_KINDS, ROLES } from './state.ts'
 import type {
   Actor,
+  Approval,
+  Backoff,
+  Brief,
   BudgetRole,
   Channel,
+  Claim,
   CommandRecord,
   CommitStamp,
   DeepReadonly,
+  DelegateAnswer,
+  DelegateRecord,
+  Feedback,
   Finding,
+  Findings,
   FixReason,
   GateBlockCode,
+  GateVerdict,
   GitHubLogin,
   HandledFeedback,
   Head,
   Hold,
   IsoTime,
+  Labels,
   NeedsYouCode,
+  NoteRecord,
+  Notes,
+  Notified,
   OpenStage,
+  Patch,
   Question,
   QuestionKind,
   ReadyReport,
@@ -29,11 +43,14 @@ import type {
   RunningCode,
   RunRecord,
   STAGE_STATUSES,
+  Session,
   Stage,
   StatusKind,
   Subset,
   TraceRecord,
   VerdictRecord,
+  Verification,
+  VerifyCriterion,
   WaitingCode,
 } from './state.ts'
 
@@ -1142,9 +1159,12 @@ function filled(entry: MigratingEntry): boolean {
   return Boolean(entry.stage) && stateOf(entry) === entry.state && sameHold(entry.hold, entry.held)
 }
 
+// What a guess of a run reads: the PR's id and the ledger's run records.
+type RunContext = Pick<MigrationContext, 'id' | 'runs'>
+
 // The last run of the PR, in the order of the records, that ended at or
 // before `before`, or at all with no `before`.
-function endedRun(context: MigrationContext, roles: (role: Role) => boolean, before: IsoTime | undefined): string | null {
+function endedRun(context: RunContext, roles: (role: Role) => boolean, before: IsoTime | undefined): string | null {
   let found: string | null = null
 
   for (const [name, record] of Object.entries(context.runs ?? {})) {
@@ -1232,4 +1252,543 @@ export function fromVersionTwo(stored: VersionTwoEntry, context: MigrationContex
   delete removed.held
 
   return entry
+}
+
+// What version 4 adds to the running delegate: `asked` is the question it works on.
+interface VersionFourRunning extends VersionThreeRunning {
+  delegate: { code: 'delegate'; question: QuestionKind; asked: Question | null }
+}
+
+// What version 4 adds to four needs-you codes. `run` is the run that escalated, `note` the fix note that waits for
+// the ruling, and `from` the needs-you status a close replaced, which the reopen brings back.
+interface VersionFourNeedsYou extends VersionThreeNeedsYou {
+  dispute: { code: 'dispute'; findings: string[]; text: string; run: string | null; note: string }
+  'attempts-exhausted': { code: 'attempts-exhausted'; role: BudgetRole; limit: number; run: string | null }
+  errors: { code: 'errors'; error: string; count: number; run: string | null }
+  closed: { code: 'closed'; from: VersionFourStatus | null }
+}
+
+type RunningFour<Code extends RunningCode> = Code extends OwnWork
+  ? VersionFourRunning[Code] & Since<'running'>
+  : VersionFourRunning[Code] & Since<'running'> & { run: string }
+type NeedsYouFour<Code extends NeedsYouCode> = VersionFourNeedsYou[Code] & Since<'needs-you'>
+
+type VersionFourStatusAt<At extends OpenStage> =
+  RunningFour<CodesAt<At, 'running'>> | WaitingAt<CodesAt<At, 'waiting'>> | NeedsYouFour<CodesAt<At, 'needs-you'>>
+
+type VersionFourStatus = VersionFourStatusAt<OpenStage>
+
+interface VersionFourFix {
+  reason: FixReason
+  // The reason in words, as the fix prompt gives it. Empty for a no-report fix.
+  text: string
+  note: string
+  since: IsoTime
+  // The cut-off run was the first implement run, so with no session the next run is implement again.
+  firstRun: boolean
+}
+
+// `by` and `at` are null on a merge an older driver recorded with only its commit.
+interface VersionFourMerged {
+  by: Subset<Actor, 'driver' | 'github'> | null
+  at: IsoTime | null
+  sha: string | null
+  from: OpenStage | null
+  verified: boolean | null
+}
+
+// What every version 4 entry carries, in the order the step writes it.
+interface VersionFourBase<At extends Stage> {
+  stage: At
+  attempts: Record<BudgetRole, number>
+  refunds: number
+  backoff: Backoff
+  tickErrors: number
+  hold: Hold | null
+  costUsd: number
+  lastError: string | null
+  modelRaised: boolean
+  notified: Notified
+  notes: Notes
+  delegate: DelegateRecord
+  verdicts: VerdictRecord[]
+  commandsCleanup: string | null
+  brief: Brief
+  author: GitHubLogin | null
+  labels: Labels
+  feedback: Feedback
+  review: Review | null
+  reviewMemory: ReviewMemory | null
+  trace: TraceRecord | null
+  session: Session | null
+  report: ReadyReport | null
+  reportUnchecked: boolean
+  findings: Findings | null
+  patch: Patch | null
+  approval: Approval | null
+  gate: GateVerdict | null
+  claim: Claim | null
+}
+
+interface VersionFourBriefEntry extends VersionFourBase<'brief'> {
+  status: VersionFourStatusAt<'brief'>
+  pr: null
+  answers: { question: string | null; answer: string }[]
+  previewConflict: string | null
+}
+
+interface VersionFourImplementEntry extends VersionFourBase<'implement'> {
+  status: VersionFourStatusAt<'implement'>
+  pr: number | null
+  fix: VersionFourFix | null
+}
+
+// A v3 driver parks a first READY report while GitHub is down, before the claim check sets the PR number.
+interface VersionFourPreVerifyEntry extends VersionFourBase<'pre-verify'> {
+  status: VersionFourStatusAt<'pre-verify'>
+  pr: number | null
+}
+
+interface VersionFourVerifyEntry extends VersionFourBase<'verify'> {
+  status: VersionFourStatusAt<'verify'>
+  pr: number
+}
+
+interface VersionFourMergeEntry extends VersionFourBase<'merge'> {
+  status: VersionFourStatusAt<'merge'>
+  pr: number
+  verification: Verification | null
+}
+
+interface VersionFourMergedEntry extends VersionFourBase<'merged'> {
+  status: null
+  pr: number | null
+  verification: Verification | null
+  merged: VersionFourMerged | null
+}
+
+type VersionFourEntry =
+  | VersionFourBriefEntry
+  | VersionFourImplementEntry
+  | VersionFourPreVerifyEntry
+  | VersionFourVerifyEntry
+  | VersionFourMergeEntry
+  | VersionFourMergedEntry
+
+// A version 3 entry as stored. Any member beside the stage and the status may be missing, and so may each member
+// of attempts and delegate.
+type StoredVersionThree = Placement<Stage> &
+  Partial<Omit<VersionThreeFields, 'attempts' | 'delegate'>> & {
+    attempts?: Partial<VersionThreeFields['attempts']>
+    delegate?: Partial<VersionThreeFields['delegate']>
+  }
+
+// What the five codes that gain members take from the rest of the entry.
+interface StatusSources {
+  run: string | null
+  note: string
+  from: VersionThreeStatus | null
+  asked: Question | null
+}
+
+// The roles whose run reads the notes: each starts or resumes a writing session.
+const NOTE_READERS = ['brief', 'implement', 'fix'] as const satisfies readonly Role[]
+
+function askedStatus(status: RunningAt<'delegate'>, sources: StatusSources): RunningFour<'delegate'> {
+  return { ...status, asked: sources.asked }
+}
+
+function disputeStatus(status: NeedsYouAt<'dispute'>, sources: StatusSources): NeedsYouFour<'dispute'> {
+  return { ...status, run: sources.run, note: sources.note }
+}
+
+// Generic, so a stage with errors and no attempts-exhausted gets back the code it gave.
+function escalatedStatus<Escalation extends NeedsYouAt<'attempts-exhausted' | 'errors'>>(
+  status: Escalation,
+  sources: StatusSources,
+): Escalation & { run: string | null } {
+  return { ...status, run: sources.run }
+}
+
+// The status a close replaced comes back on the reopen, so it gains its members as any other status does.
+function closedStatus(status: NeedsYouAt<'closed'>, sources: StatusSources): NeedsYouFour<'closed'> {
+  return { ...status, from: sources.from ? anyStatusFour(sources.from, { ...sources, from: null }) : null }
+}
+
+function anyStatusFour(status: VersionThreeStatus, sources: StatusSources): VersionFourStatus {
+  switch (status.code) {
+    case 'delegate':
+      return askedStatus(status, sources)
+    case 'dispute':
+      return disputeStatus(status, sources)
+    case 'attempts-exhausted':
+    case 'errors':
+      return escalatedStatus(status, sources)
+    case 'closed':
+      return closedStatus(status, sources)
+    default:
+      return status
+  }
+}
+
+// One function per stage, so tsc checks that each status stays one of its stage's codes.
+function briefStatusFour(status: VersionThreeStatusAt<'brief'>, sources: StatusSources): VersionFourStatusAt<'brief'> {
+  switch (status.code) {
+    case 'delegate':
+      return askedStatus(status, sources)
+    case 'attempts-exhausted':
+    case 'errors':
+      return escalatedStatus(status, sources)
+    default:
+      return status
+  }
+}
+
+function implementStatusFour(status: VersionThreeStatusAt<'implement'>, sources: StatusSources): VersionFourStatusAt<'implement'> {
+  switch (status.code) {
+    case 'delegate':
+      return askedStatus(status, sources)
+    case 'attempts-exhausted':
+    case 'errors':
+      return escalatedStatus(status, sources)
+    case 'closed':
+      return closedStatus(status, sources)
+    default:
+      return status
+  }
+}
+
+function preVerifyStatusFour(status: VersionThreeStatusAt<'pre-verify'>, sources: StatusSources): VersionFourStatusAt<'pre-verify'> {
+  switch (status.code) {
+    case 'errors':
+      return escalatedStatus(status, sources)
+    case 'closed':
+      return closedStatus(status, sources)
+    default:
+      return status
+  }
+}
+
+function verifyStatusFour(status: VersionThreeStatusAt<'verify'>, sources: StatusSources): VersionFourStatusAt<'verify'> {
+  switch (status.code) {
+    case 'dispute':
+      return disputeStatus(status, sources)
+    case 'attempts-exhausted':
+    case 'errors':
+      return escalatedStatus(status, sources)
+    case 'closed':
+      return closedStatus(status, sources)
+    default:
+      return status
+  }
+}
+
+function mergeStatusFour(status: VersionThreeStatusAt<'merge'>, sources: StatusSources): VersionFourStatusAt<'merge'> {
+  switch (status.code) {
+    case 'errors':
+      return escalatedStatus(status, sources)
+    case 'closed':
+      return closedStatus(status, sources)
+    default:
+      return status
+  }
+}
+
+function sourcesOf(entry: StoredVersionThree): StatusSources {
+  return {
+    run: entry.escalationRun ?? null,
+    note: entry.fixNote ?? '',
+    from: entry.closedFrom ?? null,
+    asked: entry.delegate?.question ?? null,
+  }
+}
+
+// No v3 driver writes a PR number on brief, or leaves a PR without one from verify on, so the stored value
+// already is the one the stage's type names.
+function storedPr<Pr extends number | null>(pr: number | null | undefined): Pr {
+  return (pr ?? null) as Pr
+}
+
+function attemptsOf(entry: StoredVersionThree): Record<BudgetRole, number> {
+  const attempts = entry.attempts ?? {}
+
+  return { implement: attempts.implement ?? 0, fix: attempts.fix ?? 0, verify: attempts.verify ?? 0, brief: attempts.brief ?? 0 }
+}
+
+function notifiedOf(entry: StoredVersionThree): Notified {
+  const notified = entry.notified ?? {}
+
+  return {
+    gateChecks: notified.gateChecks ?? null,
+    codeScanningUnavailable: notified.codeScanningUnavailable ?? false,
+    codeScanningWait: notified.codeScanningWait ?? null,
+    approval: notified.approval ?? null,
+    githubBlocked: notified.githubBlocked ?? null,
+    ready: notified.ready ?? null,
+    wouldMerge: notified.wouldMerge ?? null,
+  }
+}
+
+// The view guesses the run that read a note an older driver recorded with no run: the PR's first brief, implement
+// or fix run that started at or after the note. The board showed that run, so the step keeps the same one.
+function guessedRun(note: StoredNote, context: RunContext): string | null {
+  const noted = Date.parse(note.at)
+
+  for (const [name, record] of Object.entries(context.runs ?? {})) {
+    const reader = record.id === context.id && listed(NOTE_READERS, record.role)
+
+    if (reader && record.startedAt && Date.parse(record.startedAt) >= noted) {
+      return name
+    }
+  }
+
+  return null
+}
+
+// Only the note command records a note, so every record came in through the inbox.
+function noteRecord(note: StoredNote, context: RunContext): NoteRecord {
+  return {
+    at: note.at,
+    by: note.by,
+    channel: 'inbox',
+    text: note.text,
+    answers: note.kind ? { kind: note.kind, question: note.question ?? null } : null,
+    run: Object.hasOwn(note, 'run') ? (note.run ?? null) : guessedRun(note, context),
+  }
+}
+
+function delegateOf(entry: StoredVersionThree): DelegateRecord {
+  const delegate = entry.delegate ?? {}
+
+  return {
+    runs: delegate.runs ?? 0,
+    lastQuestion: delegate.lastQuestion ?? null,
+    limitNotified: delegate.limitNotified ?? false,
+    // Only a delegate run writes an answer, in the shape state.ts gives it.
+    answers: (delegate.answers ?? []) as DelegateAnswer[],
+  }
+}
+
+// Ledgers from before the verdict history hold only the latest verdict.
+function verdictsOf(entry: StoredVersionThree): VerdictRecord[] {
+  if (entry.verdicts && entry.verdicts.length > 0) {
+    return entry.verdicts
+  }
+
+  return entry.verdict ? [entry.verdict] : []
+}
+
+function sessionOf(entry: StoredVersionThree): Session | null {
+  if (entry.sessionId == null) {
+    return null
+  }
+
+  return { id: entry.sessionId, costUsd: entry.sessionCostUsd ?? 0 }
+}
+
+function patchOf(entry: StoredVersionThree): Patch | null {
+  if (entry.patchSince == null) {
+    return null
+  }
+
+  return { id: entry.patchSinceId ?? null, since: entry.patchSince }
+}
+
+function approvalOf(entry: StoredVersionThree): Approval | null {
+  const approved = entry.approved
+
+  if (!approved) {
+    return null
+  }
+
+  return {
+    sha: approved.sha,
+    at: approved.at,
+    patchId: approved.patchId ?? null,
+    channel: approved.channel ?? null,
+    by: approved.by ?? null,
+    review: approved.review ?? null,
+    reviewError: approved.reviewError ?? null,
+  }
+}
+
+function gateOf(entry: StoredVersionThree): GateVerdict | null {
+  const gate = entry.gate
+
+  if (!gate) {
+    return null
+  }
+
+  return {
+    action: gate.action,
+    code: gate.code,
+    reasons: gate.reasons ?? [],
+    mergeState: gate.mergeState ?? null,
+    sha: gate.sha ?? null,
+    at: gate.at ?? null,
+    after: gate.after ?? null,
+  }
+}
+
+// Only the claim check of a claimed head writes the claim's members, so without a claimed head they say nothing.
+function claimOf(entry: StoredVersionThree): Claim | null {
+  if (entry.claimedSha == null) {
+    return null
+  }
+
+  return {
+    sha: entry.claimedSha,
+    at: entry.claimedAt ?? null,
+    ciPendingSince: entry.ciPendingSince ?? null,
+    outOfScope: entry.outOfScope ?? [],
+    workflowFiles: entry.workflowFiles ?? [],
+    // The claim check stores the criteria of the manifest and of the catalog, as state.ts types them.
+    criteria: (entry.verifyCriteria ?? null) as VerifyCriterion[] | null,
+    commands: entry.commands ?? null,
+    results: entry.preVerify ?? null,
+  }
+}
+
+function baseOf<At extends Stage>(stage: At, entry: StoredVersionThree, context: RunContext): VersionFourBase<At> {
+  return {
+    stage,
+    attempts: attemptsOf(entry),
+    refunds: entry.refunds ?? 0,
+    backoff: { failures: entry.failStreak ?? 0, until: entry.retryAfter ?? null },
+    tickErrors: entry.tickErrors ?? 0,
+    hold: entry.hold ?? null,
+    costUsd: entry.costUsd ?? 0,
+    lastError: entry.lastError ?? null,
+    modelRaised: entry.modelRaised ?? false,
+    notified: notifiedOf(entry),
+    notes: { queued: entry.pendingNote ?? null, records: (entry.noteHistory ?? []).map((note) => noteRecord(note, context)) },
+    delegate: delegateOf(entry),
+    verdicts: verdictsOf(entry),
+    commandsCleanup: entry.preVerifyCleanup ?? null,
+    brief: { scope: entry.briefScope ?? [], heads: entry.briefHeads ?? [] },
+    author: entry.author ?? null,
+    labels: { set: entry.stageLabels ?? [], error: entry.stageLabelError ?? null },
+    feedback: {
+      seen: entry.feedbackSeen ?? [],
+      inFix: entry.feedbackInFix ?? [],
+      handled: entry.feedbackHandled ?? [],
+      waiting: entry.feedbackWaiting ?? false,
+    },
+    review: entry.review ?? null,
+    reviewMemory: entry.reviewMemory ?? null,
+    trace: entry.trace ?? null,
+    session: sessionOf(entry),
+    report: entry.ready ?? null,
+    reportUnchecked: entry.reportUnchecked ?? false,
+    findings: entry.findings ?? null,
+    patch: patchOf(entry),
+    approval: approvalOf(entry),
+    gate: gateOf(entry),
+    claim: claimOf(entry),
+  }
+}
+
+// A no-report fix starts with an empty note, while fixNote can still hold an older fix's note that nothing reads.
+// On every other fix both hold the same text, and the UI and a retry read the fix's own.
+function fixOf(entry: StoredVersionThree): VersionFourFix | null {
+  const fix = entry.fix
+
+  if (!fix) {
+    return null
+  }
+
+  return {
+    reason: fix.reason,
+    text: fix.reason === 'no-report' ? '' : (entry.fixReason ?? ''),
+    note: fix.note,
+    since: fix.since,
+    firstRun: entry.implementCutOff ?? false,
+  }
+}
+
+// endRun writes a verifier's end before toVerified writes its verification, so the last verify run that ended by
+// then is the one that passed it.
+function verificationOf(entry: StoredVersionThree, context: RunContext): Verification | null {
+  const verified = entry.verified
+
+  if (!verified) {
+    return null
+  }
+
+  return {
+    sha: verified.sha,
+    at: verified.at,
+    patchId: verified.patchId ?? null,
+    run: endedRun(context, (role) => role === 'verify', verified.at),
+  }
+}
+
+// toMerged and mergeCommitRead write the record's commit and mergeSha together. An older driver kept only mergeSha.
+function mergedOf(entry: StoredVersionThree): VersionFourMerged | null {
+  const record = entry.merged
+
+  if (record) {
+    return {
+      by: record.by ?? null,
+      at: record.at ?? null,
+      sha: record.sha ?? entry.mergeSha ?? null,
+      from: record.from ?? null,
+      verified: record.verified ?? null,
+    }
+  }
+
+  if (entry.mergeSha == null) {
+    return null
+  }
+
+  return { by: null, at: null, sha: entry.mergeSha, from: null, verified: null }
+}
+
+// One stored version 3 entry as version 4 stores it. `runs` is the ledger's run records. The step reads no event,
+// no file and no clock, and changes nothing it reads. It builds every member itself, so a member it does not know
+// stays behind.
+export function fromVersionThree(
+  stored: StoredVersionThree,
+  { id, runs }: { id: string; runs?: Record<string, StoredRun> | null },
+): VersionFourEntry {
+  const entry = structuredClone(stored)
+  const context = { id, runs }
+  const sources = sourcesOf(entry)
+
+  switch (entry.stage) {
+    case 'brief':
+      return {
+        ...baseOf('brief', entry, context),
+        status: briefStatusFour(entry.status, sources),
+        pr: storedPr<null>(entry.pr),
+        answers: entry.briefAnswers ?? [],
+        previewConflict: entry.previewConflict ?? null,
+      }
+    case 'implement':
+      return {
+        ...baseOf('implement', entry, context),
+        status: implementStatusFour(entry.status, sources),
+        pr: entry.pr ?? null,
+        fix: fixOf(entry),
+      }
+    case 'pre-verify':
+      return { ...baseOf('pre-verify', entry, context), status: preVerifyStatusFour(entry.status, sources), pr: entry.pr ?? null }
+    case 'verify':
+      return { ...baseOf('verify', entry, context), status: verifyStatusFour(entry.status, sources), pr: storedPr<number>(entry.pr) }
+    case 'merge':
+      return {
+        ...baseOf('merge', entry, context),
+        status: mergeStatusFour(entry.status, sources),
+        pr: storedPr<number>(entry.pr),
+        verification: verificationOf(entry, context),
+      }
+    case 'merged':
+      return {
+        ...baseOf('merged', entry, context),
+        status: null,
+        pr: entry.pr ?? null,
+        verification: verificationOf(entry, context),
+        merged: mergedOf(entry),
+      }
+  }
 }
