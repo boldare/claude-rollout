@@ -164,20 +164,14 @@ export function gateCheck(
   entry: ClaimEntry,
   { stage, level, item, result, evidence }: GateCheck,
 ) {
-  const { claimedAt, claimedSha: sha } = entry
-  const current = entry.notified.gateChecks
-  const marker = current?.claimedAt === claimedAt && current?.sha === sha ? current : { claimedAt, sha, seen: [] }
   const shown = evidence.slice(0, EVIDENCE_CHARS)
   const key = result === 'fail' ? `${stage}:${level}:${item}:${result}:${shown}` : `${stage}:${level}:${item}:${result}`
 
-  entry.notified.gateChecks = marker
-
-  if (marker.seen.includes(key)) {
+  if (!transitions.gateCheckLogged(entry, key)) {
     return
   }
 
-  marker.seen.push(key)
-  say(pr.id, 'gate-check', { stage, item, level, result, sha: (sha ?? '').slice(0, 7), evidence: shown })
+  say(pr.id, 'gate-check', { stage, item, level, result, sha: (entry.claimedSha ?? '').slice(0, 7), evidence: shown })
 }
 
 // Once per PR, even across restarts: the flag lives in the ledger.
@@ -186,7 +180,7 @@ export function noticeCodeScanning({ say }: { say: Say }, pr: { id: string }, en
     return
   }
 
-  entry.notified.codeScanningUnavailable = true
+  transitions.noticed(entry, 'codeScanningUnavailable', true)
   say(pr.id, 'code-scanning-unavailable', { reason: facts.codeScanning.reason })
 }
 
@@ -265,7 +259,7 @@ export async function checkClaim(context: ClaimsContext, pr: ClaimPr): Promise<v
   }
 
   const githubPr = await context.github.viewPr(manifest, entry.pr ?? 0, { reads: context.reads() })
-  entry.author = githubPr.author
+  transitions.authorRead(entry, githubPr.author)
 
   if (githubPr.state !== 'OPEN') {
     return
@@ -284,7 +278,7 @@ export async function checkClaim(context: ClaimsContext, pr: ClaimPr): Promise<v
     return
   }
 
-  entry.ciPendingSince = null
+  transitions.ciSettled(entry)
 
   if (ci.state === 'red') {
     preVerifyCheck(context, pr, entry, { item: 'ci', result: 'fail', evidence: `failing: ${ci.failing.join(', ')}` })
@@ -317,14 +311,12 @@ export async function checkClaim(context: ClaimsContext, pr: ClaimPr): Promise<v
     return
   }
 
-  if (entry.patchSinceId !== facts.patchId) {
-    entry.patchSinceId = facts.patchId
-    entry.patchSince = now()
-  }
-
-  entry.claimPatchId = facts.patchId
-  entry.outOfScope = context.judge.outOfScope(manifest, pr, facts, entry.briefScope ?? [])
-  entry.workflowFiles = facts.files.map((file) => file.path).filter((path) => path.startsWith('.github/'))
+  transitions.claimChecked(entry, {
+    patchId: facts.patchId,
+    at: now(),
+    outOfScope: context.judge.outOfScope(manifest, pr, facts, entry.briefScope ?? []),
+    workflowFiles: facts.files.map((file) => file.path).filter((path) => path.startsWith('.github/')),
+  })
 
   if (manifest.gates.preVerify.scope && !scopeGatePasses(context, pr, entry)) {
     return
@@ -339,7 +331,7 @@ function ciPending(context: ClaimsContext, pr: ClaimPr, ci: Checks): void {
   const sha = entry.claimedSha ?? ''
   const stall = manifest.policy.ciStallMinutes
 
-  entry.ciPendingSince = entry.ciPendingSince ?? now()
+  transitions.ciPendingSeen(entry, now())
   claimStatus(context, entry, { kind: 'waiting', code: 'ci', sha, missing: ci.missing, pending: ci.pending })
 
   if (minutesSince(context, entry.ciPendingSince) <= stall) {
@@ -391,7 +383,7 @@ function rulesHold(context: ClaimsContext, pr: ClaimPr, facts: ClaimFacts): bool
 
   if (scanning.action === 'wait') {
     if (entry.notified.codeScanningWait !== entry.claimedSha) {
-      entry.notified.codeScanningWait = entry.claimedSha
+      transitions.noticed(entry, 'codeScanningWait', entry.claimedSha)
       say(pr.id, 'code-scanning-wait', { sha: entry.claimedSha?.slice(0, 7), reasons: scanning.reasons })
     }
 
@@ -440,7 +432,9 @@ async function startVerification(context: ClaimsContext, pr: ClaimPr, facts: Cla
   const candidateKeys = await candidateList(context, entry, sha)
 
   // Fixed at launch: the verifier's prompt and the judgment of its verdict read these lists, never a reloaded manifest, catalog or review.
-  entry.verifyCriteria = [...context.checks.verifyCriteria(manifest.gates.verify), ...(await catalogCriteria(context, pr, facts))]
+  const criteria = [...context.checks.verifyCriteria(manifest.gates.verify), ...(await catalogCriteria(context, pr, facts))]
+
+  transitions.criteriaFixed(entry, criteria)
   transitions.candidatesFixed(entry, candidateKeys)
   launch(runContext, pr, 'verify', { sha })
 }

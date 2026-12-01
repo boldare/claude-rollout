@@ -7,14 +7,19 @@ import {
   approvalReviewError,
   approvalReviewed,
   approveInbox,
+  authorRead,
   briefWaits,
   briefWritten,
   candidatesFixed,
   candidatesRefuted,
   candidatesSent,
+  ciPendingSeen,
+  ciSettled,
+  claimChecked,
   claimMoved,
   claimNewHead,
   commandsPassed,
+  criteriaFixed,
   delegateReturned,
   delegateStarted,
   DISPUTE,
@@ -23,12 +28,24 @@ import {
   escalatedOverDispute,
   escalateErrors,
   escalateExhausted,
+  feedbackTaken,
+  feedbackWaits,
   fixReasonCode,
   freshAttempt,
   fromVersionTwo,
+  gateCheckLogged,
   gateVerdict,
+  githubApprovalSeen,
+  githubApprovalWithdrawn,
+  githubRefusedMerge,
+  headMovedSamePatch,
   holdPr,
   joinFix,
+  labelsRead,
+  mergeCommitRead,
+  mergeStarted,
+  noteTaken,
+  noticed,
   recoverRun,
   refundAttempt,
   releasePr,
@@ -1731,4 +1748,459 @@ test('commandsPassed: the pass is written to the entry and the PR waits on verif
 
   assert.deepEqual(entry.commands, { sha: SHA, at: AT, key: '{"ready":[[],[]]}' })
   assert.deepEqual([entry.stage, entry.status, entry.reportUnchecked, entry.implementCutOff], ['verify', slot(), false, false])
+})
+
+// The stored ledger keeps the order in which each key is first written, so the entries are compared as JSON.
+function sameStored(actual, expected, message) {
+  assert.equal(JSON.stringify(actual), JSON.stringify(expected), message)
+}
+
+function claimedEntry() {
+  const entry = entryWith({ state: 'ready_claimed', pr: 7, claimedSha: SHA })
+
+  entry.claimedAt = AT
+
+  return entry
+}
+
+function mergeEntry() {
+  return entryWith({ state: 'verified', pr: 7, claimedSha: SHA, verified: verification() })
+}
+
+function gateCheckByHand(entry, key) {
+  const expected = structuredClone(entry)
+  const { claimedAt, claimedSha: sha } = expected
+  const current = expected.notified.gateChecks
+  const marker = current?.claimedAt === claimedAt && current?.sha === sha ? current : { claimedAt, sha, seen: [] }
+
+  expected.notified.gateChecks = marker
+
+  if (!marker.seen.includes(key)) {
+    marker.seen.push(key)
+  }
+
+  return expected
+}
+
+test('gateCheckLogged: another claim time or head starts a new marker, keys in the order claimedAt, sha, seen', () => {
+  const others = [
+    { claimedAt: EARLIER, sha: SHA, seen: ['preVerify:required:ci:pass'] },
+    { claimedAt: AT, sha: OLD_SHA, seen: ['preVerify:required:ci:pass'] },
+    null,
+  ]
+
+  for (const other of others) {
+    const entry = claimedEntry()
+
+    entry.notified.gateChecks = other
+
+    const expected = gateCheckByHand(entry, 'preVerify:required:ci:pass')
+
+    assert.equal(gateCheckLogged(entry, 'preVerify:required:ci:pass'), true)
+    sameStored(entry, expected)
+    assert.equal(
+      JSON.stringify(entry.notified.gateChecks),
+      JSON.stringify({ claimedAt: AT, sha: SHA, seen: ['preVerify:required:ci:pass'] }),
+    )
+  }
+})
+
+test('gateCheckLogged: the same claim and head keep the marker and add a new key', () => {
+  const entry = claimedEntry()
+  const marker = { claimedAt: AT, sha: SHA, seen: ['preVerify:required:ci:pass'] }
+
+  entry.notified.gateChecks = marker
+
+  const expected = gateCheckByHand(entry, 'preVerify:required:policy:pass')
+
+  assert.equal(gateCheckLogged(entry, 'preVerify:required:policy:pass'), true)
+  sameStored(entry, expected)
+  assert.equal(entry.notified.gateChecks, marker)
+  assert.deepEqual(marker.seen, ['preVerify:required:ci:pass', 'preVerify:required:policy:pass'])
+})
+
+test('gateCheckLogged: a key already seen returns false and adds nothing', () => {
+  const entry = claimedEntry()
+
+  entry.notified.gateChecks = { claimedAt: AT, sha: SHA, seen: ['preVerify:required:ci:pass'] }
+
+  const expected = gateCheckByHand(entry, 'preVerify:required:ci:pass')
+
+  assert.equal(gateCheckLogged(entry, 'preVerify:required:ci:pass'), false)
+  sameStored(entry, expected)
+  assert.deepEqual(entry.notified.gateChecks.seen, ['preVerify:required:ci:pass'])
+})
+
+test('noticed: writes one member and leaves the others', () => {
+  const entry = mergeEntry()
+
+  entry.notified = { approval: 'patch-1', ready: `${SHA}:CLEAN` }
+
+  const expected = structuredClone(entry)
+
+  expected.notified.ready = null
+  noticed(entry, 'ready', null)
+  sameStored(entry, expected)
+
+  expected.notified.wouldMerge = SHA
+  noticed(entry, 'wouldMerge', SHA)
+  sameStored(entry, expected)
+  assert.deepEqual(entry.notified, { approval: 'patch-1', ready: null, wouldMerge: SHA })
+})
+
+test('authorRead: the author GitHub shows, or null', () => {
+  const entry = claimedEntry()
+  const expected = structuredClone(entry)
+
+  expected.author = 'octocat'
+  authorRead(entry, 'octocat')
+  sameStored(entry, expected)
+
+  expected.author = null
+  authorRead(entry, null)
+  sameStored(entry, expected)
+})
+
+test('labelsRead: the stage labels GitHub shows', () => {
+  const entry = mergeEntry()
+  const expected = structuredClone(entry)
+
+  expected.stageLabels = ['rollout:merge']
+  labelsRead(entry, ['rollout:merge'])
+  sameStored(entry, expected)
+})
+
+test('ciSettled: the time CI went pending goes', () => {
+  const entry = claimedEntry()
+
+  entry.ciPendingSince = EARLIER
+
+  const expected = structuredClone(entry)
+
+  expected.ciPendingSince = null
+  ciSettled(entry)
+  sameStored(entry, expected)
+})
+
+test('ciPendingSeen: keeps an earlier time, and sets one when there is none', () => {
+  for (const since of [EARLIER, null, undefined]) {
+    const entry = claimedEntry()
+
+    if (since !== undefined) {
+      entry.ciPendingSince = since
+    }
+
+    const expected = structuredClone(entry)
+
+    expected.ciPendingSince = expected.ciPendingSince ?? AT
+    ciPendingSeen(entry, AT)
+    sameStored(entry, expected, String(since))
+    assert.equal(entry.ciPendingSince, since ?? AT)
+  }
+})
+
+function claimCheckByHand(entry, { patchId, at, outOfScope, workflowFiles }) {
+  const expected = structuredClone(entry)
+
+  if (expected.patchSinceId !== patchId) {
+    expected.patchSinceId = patchId
+    expected.patchSince = at
+  }
+
+  expected.claimPatchId = patchId
+  expected.outOfScope = outOfScope
+  expected.workflowFiles = workflowFiles
+
+  return expected
+}
+
+test('claimChecked: a same patch keeps its time, a new patch sets both, and the rest is always written', () => {
+  const read = { at: AT, outOfScope: ['docs/notes.md'], workflowFiles: ['.github/workflows/ci.yml'] }
+  const cases = [
+    { name: 'same patch', patchId: 'patch-1', sinceId: 'patch-1', kept: true },
+    { name: 'new patch', patchId: 'patch-2', sinceId: 'patch-1', kept: false },
+    { name: 'no id read', patchId: null, sinceId: 'patch-1', kept: false },
+  ]
+
+  for (const { name, patchId, sinceId, kept } of cases) {
+    const entry = claimedEntry()
+
+    entry.patchSinceId = sinceId
+    entry.patchSince = EARLIER
+    entry.claimPatchId = 'patch-0'
+    entry.outOfScope = []
+    entry.workflowFiles = []
+
+    const expected = claimCheckByHand(entry, { patchId, ...read })
+
+    claimChecked(entry, { patchId, ...read })
+
+    sameStored(entry, expected, name)
+    assert.deepEqual([entry.patchSinceId, entry.patchSince], kept ? [sinceId, EARLIER] : [patchId, AT], name)
+    assert.deepEqual([entry.claimPatchId, entry.outOfScope, entry.workflowFiles], [patchId, read.outOfScope, read.workflowFiles], name)
+  }
+})
+
+test('claimChecked: a missing patchSinceId with a null patch id sets both, and the keys land in their order', () => {
+  const entry = claimedEntry()
+  const read = { patchId: null, at: AT, outOfScope: [], workflowFiles: [] }
+  const expected = claimCheckByHand(entry, read)
+
+  claimChecked(entry, read)
+
+  sameStored(entry, expected)
+  assert.deepEqual([entry.patchSinceId, entry.patchSince], [null, AT])
+  assert.deepEqual(Object.keys(entry).slice(-5), ['patchSinceId', 'patchSince', 'claimPatchId', 'outOfScope', 'workflowFiles'])
+})
+
+test('criteriaFixed: the criteria the verifier gets', () => {
+  const entry = claimedEntry()
+  const criteria = [{ id: 'no-new-deps', level: 'required' }]
+  const expected = structuredClone(entry)
+
+  expected.verifyCriteria = criteria
+  criteriaFixed(entry, criteria)
+  sameStored(entry, expected)
+  assert.equal(entry.verifyCriteria, criteria)
+})
+
+test('githubApprovalWithdrawn: the GitHub approval goes', () => {
+  const entry = mergeEntry()
+
+  entry.approved = { patchId: 'patch-1', sha: SHA, at: EARLIER, by: 'octocat', channel: 'github' }
+
+  const expected = structuredClone(entry)
+
+  expected.approved = null
+  githubApprovalWithdrawn(entry)
+  sameStored(entry, expected)
+})
+
+test('githubApprovalSeen: the approval, keys in the order patchId, sha, at, by, channel', () => {
+  const entry = mergeEntry()
+  const expected = structuredClone(entry)
+
+  expected.approved = { patchId: 'patch-1', sha: SHA, at: AT, by: 'octocat', channel: 'github' }
+  githubApprovalSeen(entry, { by: 'octocat', at: AT, sha: SHA, patchId: 'patch-1' })
+
+  sameStored(entry, expected)
+  assert.deepEqual(Object.keys(entry.approved), ['patchId', 'sha', 'at', 'by', 'channel'])
+})
+
+test('gateVerdict: stores the very verdict it gets, then writes its status', () => {
+  const entry = mergeEntry()
+  const facts = {
+    pr: { headRefOid: SHA },
+    depsPending: [],
+    checks: { missing: [], pending: ['test'] },
+    mainChecks: { sha: OLD_SHA, failing: [] },
+  }
+
+  const verdict = { action: 'wait', code: 'ci-pending', reasons: ['test is running'], mergeState: 'BLOCKED', sha: SHA, at: AT }
+  const expected = structuredClone(entry)
+
+  expected.gate = verdict
+  setStatus(expected, 'merge', { kind: 'waiting', code: 'ci', sha: SHA, missing: [], pending: ['test'] }, AT)
+  gateVerdict(entry, verdict, facts, AT)
+
+  sameStored(entry, expected)
+  assert.equal(entry.gate, verdict)
+
+  const merging = mergeEntry()
+  const merge = { action: 'merge', code: 'approved', reasons: [], mergeState: 'CLEAN', sha: SHA, at: AT }
+  const kept = structuredClone(merging)
+
+  kept.gate = merge
+  gateVerdict(merging, merge, facts, AT)
+
+  sameStored(merging, kept)
+  assert.equal(merging.gate, merge)
+})
+
+test('mergeStarted: the gate action turns to merge in place and keeps every other member, and the merge runs', () => {
+  const entry = mergeEntry()
+  const gate = { action: 'ready', code: 'ready', reasons: ['ready'], mergeState: 'CLEAN', sha: SHA, at: EARLIER, after: 3 }
+
+  entry.gate = gate
+
+  const expected = structuredClone(entry)
+
+  expected.gate.action = 'merge'
+  setStatus(expected, 'merge', { kind: 'running', code: 'merge', sha: SHA }, AT)
+  mergeStarted(entry, { sha: SHA, at: AT })
+
+  sameStored(entry, expected)
+  assert.equal(entry.gate, gate)
+  assert.deepEqual(gate, { action: 'merge', code: 'ready', reasons: ['ready'], mergeState: 'CLEAN', sha: SHA, at: EARLIER, after: 3 })
+
+  const bare = mergeEntry()
+  const status = structuredClone(bare)
+
+  setStatus(status, 'merge', { kind: 'running', code: 'merge', sha: SHA }, AT)
+  mergeStarted(bare, { sha: SHA, at: AT })
+
+  sameStored(bare, status)
+  assert.equal(bare.gate, null)
+})
+
+test('githubRefusedMerge: the refused verdict with its own time, and the PR waits for you', () => {
+  const entry = mergeEntry()
+
+  entry.gate = { action: 'merge', code: 'approved', reasons: [], mergeState: 'CLEAN', sha: SHA, at: EARLIER }
+
+  const gate = {
+    action: 'wait',
+    code: 'merge-refused',
+    reasons: ['GitHub refused the merge (ruleset)'],
+    mergeState: 'CLEAN',
+    sha: SHA,
+    at: AT,
+  }
+
+  const expected = structuredClone(entry)
+
+  expected.gate = gate
+  setStatus(expected, 'merge', { kind: 'needs-you', code: 'merge-refused', error: 'Error: refused' }, LATER)
+  githubRefusedMerge(entry, { gate, error: 'Error: refused', at: LATER })
+
+  sameStored(entry, expected)
+  assert.equal(entry.gate, gate)
+  assert.deepEqual(entry.status, { kind: 'needs-you', code: 'merge-refused', error: 'Error: refused', since: LATER })
+})
+
+test('mergeCommitRead: the merge commit goes on the merge record in place, and on an entry with none only as mergeSha', () => {
+  const entry = mergeEntry()
+  const record = { by: 'github', at: AT, sha: null, from: 'merge', verified: true }
+
+  toMerged(entry, { merged: record })
+
+  const expected = structuredClone(entry)
+
+  expected.merged.sha = SHA
+  expected.mergeSha = SHA
+  mergeCommitRead(entry, SHA)
+
+  sameStored(entry, expected)
+  assert.equal(entry.merged, record)
+  assert.equal(record.sha, SHA)
+
+  const bare = mergeEntry()
+
+  toMerged(bare)
+
+  const shaOnly = structuredClone(bare)
+
+  shaOnly.mergeSha = SHA
+  mergeCommitRead(bare, SHA)
+
+  sameStored(bare, shaOnly)
+  assert.equal(Object.hasOwn(bare, 'merged'), false)
+})
+
+test('noteTaken: the pending note goes', () => {
+  const entry = entryWith({ state: 'blocked', pr: 7, blocked: { kind: 'closed', question: 'closed', evidence: '', run: null } })
+
+  entry.pendingNote = 'Use the new flag.'
+
+  const expected = structuredClone(entry)
+
+  expected.pendingNote = null
+  noteTaken(entry)
+  sameStored(entry, expected)
+})
+
+test('headMovedSamePatch: the verification and the claim move, and the approval only when its patch id matches', () => {
+  for (const patchId of ['patch-1', 'patch-0']) {
+    const entry = entryWith({ state: 'verified', pr: 7, claimedSha: OLD_SHA, verified: verification(OLD_SHA) })
+    const verified = entry.verified
+
+    entry.approved = { patchId, sha: OLD_SHA, at: EARLIER, by: null, channel: 'inbox' }
+
+    const approved = entry.approved
+    const expected = structuredClone(entry)
+
+    expected.verified.sha = SHA
+    expected.claimedSha = SHA
+
+    if (expected.approved?.patchId === 'patch-1') {
+      expected.approved.sha = SHA
+    }
+
+    headMovedSamePatch(entry, { sha: SHA, patchId: 'patch-1' })
+
+    sameStored(entry, expected, patchId)
+    assert.equal(entry.verified, verified, patchId)
+    assert.equal(entry.approved, approved, patchId)
+    assert.equal(entry.approved.sha, patchId === 'patch-1' ? SHA : OLD_SHA, patchId)
+  }
+
+  const unverified = claimedEntry()
+  const unchanged = structuredClone(unverified)
+
+  headMovedSamePatch(unverified, { sha: OLD_SHA, patchId: 'patch-1' })
+  sameStored(unverified, unchanged)
+})
+
+test('feedbackWaits: whether comments wait for the maintainer to be quiet', () => {
+  const entry = mergeEntry()
+  const expected = structuredClone(entry)
+
+  expected.feedbackWaiting = true
+  feedbackWaits(entry, true)
+  sameStored(entry, expected)
+
+  expected.feedbackWaiting = false
+  feedbackWaits(entry, false)
+  sameStored(entry, expected)
+})
+
+function feedbackByHand(entry, seen, fresh) {
+  const expected = structuredClone(entry)
+
+  expected.feedbackSeen = [...seen, ...fresh.map((item) => item.id)]
+  expected.feedbackInFix = [
+    ...(expected.feedbackInFix ?? []),
+    ...fresh.map((item) => ({ id: item.id, commentId: item.commentId ?? null, body: item.body.slice(0, 200) })),
+  ]
+
+  expected.feedbackWaiting = false
+
+  return expected
+}
+
+test('feedbackTaken: the comments are seen and go into the fix, after the earlier ones, a body cut at 200 characters', () => {
+  const entry = mergeEntry()
+  const fresh = [
+    { id: 'c2', commentId: 22, at: AT, body: 'x'.repeat(250), path: 'lib/a.ts', line: 3, hunk: '+a' },
+    { id: 'c3', at: AT, body: 'Rename it.' },
+  ]
+
+  entry.feedbackSeen = ['c1']
+  entry.feedbackInFix = [{ id: 'c1', commentId: 11, body: 'Add a test.' }]
+  entry.feedbackWaiting = true
+
+  const expected = feedbackByHand(entry, ['c1'], fresh)
+
+  feedbackTaken(entry, { seen: ['c1'], comments: fresh })
+
+  sameStored(entry, expected)
+  assert.deepEqual(entry.feedbackSeen, ['c1', 'c2', 'c3'])
+  assert.deepEqual(entry.feedbackInFix, [
+    { id: 'c1', commentId: 11, body: 'Add a test.' },
+    { id: 'c2', commentId: 22, body: 'x'.repeat(200) },
+    { id: 'c3', commentId: null, body: 'Rename it.' },
+  ])
+
+  assert.equal(entry.feedbackWaiting, false)
+})
+
+test('feedbackTaken: on an entry with no feedback yet, the keys land in the order seen, in fix, waiting', () => {
+  const entry = mergeEntry()
+  const fresh = [{ id: 'c1', commentId: 11, at: AT, body: 'Add a test.' }]
+  const expected = feedbackByHand(entry, [], fresh)
+
+  feedbackTaken(entry, { seen: [], comments: fresh })
+
+  sameStored(entry, expected)
+  assert.deepEqual(Object.keys(entry).slice(-3), ['feedbackSeen', 'feedbackInFix', 'feedbackWaiting'])
 })
