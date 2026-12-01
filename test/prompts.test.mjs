@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { briefGates } from '../lib/checks.mjs'
-import { freshPr, recordAnswers, recordFindings } from '../lib/ledger.mjs'
+import { freshPr } from '../lib/ledger.mjs'
 import { loadManifest } from '../lib/manifest.mjs'
 import {
   briefReviewNotes,
@@ -20,6 +20,7 @@ import {
   verifyRecipe,
 } from '../lib/prompts.mjs'
 import { matchKey } from '../lib/review.ts'
+import { recordAnswers, recordFindings } from '../lib/transitions.ts'
 import { makeRollout } from './fixtures.mjs'
 
 const STATE = { ...freshPr(), pr: 12, ready: { status: 'READY' } }

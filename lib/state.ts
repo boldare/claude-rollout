@@ -32,6 +32,9 @@ export type GitHubLogin = string
 // Some members of a union. Unlike Extract, it refuses a member the union does not have.
 export type Subset<Union, Members extends Union> = Members
 
+// A value no member of which can be assigned, at any depth. Its arrays are read-only too.
+export type DeepReadonly<Value> = Value extends object ? { readonly [Key in keyof Value]: DeepReadonly<Value[Key]> } : Value
+
 // Why the implementer is sent back. A fix in progress keeps its reason when a
 // note joins it or its run fails.
 export const FIX_REASONS = [

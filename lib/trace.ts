@@ -7,6 +7,7 @@ import type {
   Channel,
   CriterionLevel,
   CriterionResult,
+  DeepReadonly,
   GitHubLogin,
   IsoTime,
   Merged,
@@ -99,7 +100,8 @@ interface StoredRecheck {
   fromReview?: string | null
 }
 
-interface StoredVerdict {
+// A verdict of the entry, which the builder only reads.
+type StoredVerdict = DeepReadonly<{
   verdict: VerdictValue
   sha: string
   blocking?: string[] | null
@@ -108,7 +110,7 @@ interface StoredVerdict {
   recheck?: StoredRecheck[] | null
   at?: IsoTime | null
   run?: string | null
-}
+}>
 
 // An answer to a candidate, with the verdict that gave it.
 interface Answered {
@@ -139,8 +141,8 @@ export interface TraceManifest {
   gates: { verify: { externalFindings?: { minSeverity: ReviewSeverity } | null } }
 }
 
-// What the builder reads of an entry. Older entries lack the newer members.
-export interface TraceEntry {
+// What the builder reads of an entry. Older entries lack the newer members. Only lib/transitions.ts writes an entry.
+export type TraceEntry = DeepReadonly<{
   stage: Stage
   status?: StoredStatus | null
   attempts?: Partial<Record<BudgetRole, number>> | null
@@ -154,7 +156,7 @@ export interface TraceEntry {
   review?: StoredReview | null
   approved?: StoredApproval | null
   merged?: Pick<Merged, 'by' | 'at' | 'sha'> | null
-}
+}>
 
 // One record of ledger.runs.
 export interface TraceRunInput {

@@ -2,7 +2,7 @@ import * as transitions from '../transitions.ts'
 import type { PrEntry } from '../transitions.ts'
 import { newFindings, readAfterVerification } from '../review.ts'
 import type { ReviewRead } from '../review.ts'
-import type { Hold, IsoTime, NeedsYouCode } from '../state.ts'
+import type { DeepReadonly, Hold, IsoTime, NeedsYouCode } from '../state.ts'
 import { blockForCodeScanning, gateCheck, noticeCodeScanning, reviewCheck, storedReview, unsuccessfulRun } from './claims.ts'
 import type { ClaimEntry, ClaimFacts, ExternalFindings, ReviewRun } from './claims.ts'
 import type { RunPr } from './runs.ts'
@@ -60,16 +60,8 @@ interface GateFacts extends ClaimFacts {
   mainChecks: { sha?: string | null; failing: string[] }
 }
 
-// The fields of an entry this module reads beside the ones claims.ts types.
-export type GateEntry = ClaimEntry & {
-  notified: ClaimEntry['notified'] & {
-    approval?: string | null
-    githubBlocked?: string | null
-    ready?: string | null
-    wouldMerge?: string | null
-  }
-  feedbackWaiting?: boolean
-}
+// Only lib/transitions.ts writes an entry. This module changes one through its transitions.
+export type GateEntry = ClaimEntry
 
 interface LastMerge {
   id: string
@@ -112,7 +104,7 @@ export interface GateContext {
     options: { reads: unknown },
   ) => Promise<GateFacts>
   judge: (manifest: GateManifest, pr: GatePr, entry: GateEntry, facts: GateFacts) => Verdict
-  currentGate: (entry: GateEntry) => StoredVerdict | null
+  currentGate: (entry: GateEntry) => DeepReadonly<StoredVerdict> | null
   approvalChannel: (manifest: GateManifest, author: string | null | undefined) => 'github' | 'inbox' | null
   githubApproval: (manifest: GateManifest, entry: GateEntry, facts: GateFacts) => { approved: boolean; by?: string | null }
   codeScanningNote: (manifest: GateManifest, reasons: string[]) => string
