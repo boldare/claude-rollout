@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readLedger } from '../lib/ledger.mjs'
 import { loadManifest } from '../lib/manifest.mjs'
@@ -798,7 +798,7 @@ test('prRows: a stamped block or escalation names its run and time, where the he
     delegate: null,
   })
 
-  assert.deepEqual([detail.escalationRun, detail.noteHistory], ['A3-02-verify', []])
+  assert.deepEqual(detail.noteHistory, [])
 })
 
 test('prDetail on a ledger from before version 2: the runs from the events, answered and waiting from the heuristic', () => {
@@ -844,11 +844,9 @@ test('prDetail on a ledger from before version 2: the runs from the events, answ
     lastError: 'fix attempts exhausted (3)',
     delegate: null,
   })
-
-  assert.equal(detail('A3').escalationRun, 'A3-03-fix')
 })
 
-test('prDetail: the merge commit, the fix reason and the last error, for the overview', () => {
+test('prDetail: the merge commit, the fix and the last error, for the overview', () => {
   const manifest = loadManifest(makeRollout())
   const ledger = {
     prs: {
@@ -859,14 +857,46 @@ test('prDetail: the merge commit, the fix reason and the last error, for the ove
   }
 
   const pick = (id) => {
-    const { mergeSha, fixReason, lastError } = prDetail(manifest, ledger, [], [], id)
+    const { mergeSha, fix, lastError } = prDetail(manifest, ledger, [], [], id)
 
-    return { mergeSha, fixReason, lastError }
+    return { mergeSha, fix: fix?.reason ?? null, lastError }
   }
 
-  assert.deepEqual(pick('A1'), { mergeSha: 'feedface00', fixReason: null, lastError: null })
-  assert.deepEqual(pick('A2'), { mergeSha: null, fixReason: 'CI is red', lastError: null })
-  assert.deepEqual(pick('A3'), { mergeSha: null, fixReason: null, lastError: 'gh pr create failed' })
+  assert.deepEqual(pick('A1'), { mergeSha: 'feedface00', fix: null, lastError: null })
+  assert.deepEqual(pick('A2'), { mergeSha: null, fix: 'ci-red', lastError: null })
+  assert.deepEqual(pick('A3'), { mergeSha: null, fix: null, lastError: 'gh pr create failed' })
+})
+
+// Version 4 has neither key, so no command and no screen may come to read them.
+test('prDetail returns neither fixReason nor escalationRun, and no file of bin/ or ui/ names either', () => {
+  const manifest = loadManifest(makeRollout())
+  const ledger = {
+    prs: {
+      A2: { state: 'fixing', fixReason: 'CI is red', fixNote: 'the unit tests fail' },
+      A3: { state: 'escalated', escalation: 'repeated errors', lastError: 'boom', escalatedAt: at(40), escalationRun: 'A3-02-verify' },
+    },
+  }
+
+  for (const id of ['A2', 'A3']) {
+    const detail = prDetail(manifest, ledger, [], [], id)
+
+    assert.equal(Object.hasOwn(detail, 'fixReason'), false, id)
+    assert.equal(Object.hasOwn(detail, 'escalationRun'), false, id)
+  }
+
+  const root = fileURLToPath(new URL('..', import.meta.url))
+  const files = ['bin', 'ui'].flatMap((dir) =>
+    readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+      .filter((item) => item.isFile())
+      .map((item) => join(item.parentPath, item.name)),
+  )
+
+  assert.ok(files.some((file) => file.endsWith('rollout.mjs')))
+  assert.ok(files.some((file) => file.endsWith('detail.js')))
+
+  for (const file of files) {
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /fixReason|escalationRun/, relative(root, file))
+  }
 })
 
 test('prDetail: verdicts fall back to the latest verdict for old ledgers', () => {

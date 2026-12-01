@@ -1,0 +1,1059 @@
+=== B01
+# B01 feat: B01 writes its brief  (feat/b01)
+brief · running: brief-write   PR: -   cost: $0.00
+the brief writer is working
+since 2032-02-03 10:40 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: not written yet
+
+delegate: 0 of 2 runs
+=== B02
+# B02 feat: B02 reviews its brief  (feat/b02)
+brief · running: brief-review   PR: -   cost: $0.00
+the brief reviewer is checking the draft
+since 2032-02-03 10:52 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: not written yet
+
+delegate: 0 of 2 runs
+=== B03
+# B03 feat: B03 has a delegate at work on a brief question  (feat/b03)
+brief · running: delegate   PR: -   cost: $0.00
+the delegate is answering the question (brief-questions)
+since 2032-02-03 11:10 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: not written yet
+
+delegate: 1 of 2 runs
+=== B04
+# B04 feat: B04 waits for its dependencies  (feat/b04)
+brief · waiting: dependencies   PR: -   cost: $0.00
+waits for I01, V01 to merge
+since 2032-02-03 09:05 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: not written yet
+
+delegate: 0 of 2 runs
+=== B05
+# B05 feat: B05 waits for its dependencies to merge, after a preview conflict  (feat/b05)
+brief · waiting: dependencies-merge   PR: -   cost: $0.00
+waits: the verified heads of M01, M02 do not merge cleanly together
+since 2032-02-03 11:20 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: not written yet
+
+delegate: 0 of 2 runs
+=== B06
+# B06 feat: B06 waits for a dependency outside the run  (feat/b06)
+brief · waiting: outside-dependency   PR: -   cost: $0.00
+waits for P03, which are not in this run
+since 2032-02-03 09:06 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: not written yet
+
+delegate: 0 of 2 runs
+=== B07
+# B07 feat: B07 waits for a slot, with the answers to its earlier drafts  (feat/b07)
+brief · waiting: slot   PR: -   cost: $0.00
+waits for a free slot
+since 2032-02-03 11:30 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: not written yet
+
+delegate: 0 of 2 runs
+=== B08
+# B08 feat: B08 backs off after failed runs  (feat/b08)
+brief · waiting: backoff   PR: -   cost: $0.00
+waits until 2032-02-04 05:00 UTC after 2 failed runs
+since 2032-02-03 11:35 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: not written yet
+
+delegate: 0 of 2 runs
+=== B09
+# B09 feat: B09 is held by the maintainer  (feat/b09)
+brief · waiting: held   PR: -   cost: $0.00
+held since 2032-02-03 11:40 UTC by maintainer: the plan for this PR changes
+since 2032-02-03 11:40 UTC
+way out: rollout release B09
+held since 2032-02-03T11:40:00.000Z by maintainer: the plan for this PR changes (rollout.mjs release B09)
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: not written yet
+
+delegate: 0 of 2 runs
+=== B10
+# B10 feat: B10 asks brief questions  (feat/b10)
+brief · needs-you: brief-questions   PR: -   cost: $0.00
+the brief needs your answer: Does the export include archived widgets?
+since 2032-02-03 11:50 UTC
+way out: rollout note B10 "..."
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: not written yet
+
+question (brief-questions): Does the export include archived widgets?
+The plan names both, and the code reads neither yet.
+
+delegate: 0 of 2 runs
+=== B11
+# B11 feat: B11 ran out of brief attempts  (feat/b11)
+brief · needs-you: attempts-exhausted   PR: -   cost: $0.00
+brief attempts exhausted (2)
+since 2032-02-03 12:00 UTC
+way out: remove the cause, then rollout retry B11, or rollout note B11 "..."
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: not written yet
+
+delegate: 0 of 2 runs
+=== B12
+# B12 feat: B12 stopped on repeated errors  (feat/b12)
+brief · needs-you: errors   PR: -   cost: $0.00
+5 ticks in a row failed: git fetch failed: could not resolve host
+since 2032-02-03 12:05 UTC
+way out: rollout retry B12
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: not written yet
+
+delegate: 0 of 2 runs
+=== I01
+# I01 feat: I01 implements a brief written ahead of its dependencies  (feat/i01)
+implement · running: implement   PR: -   cost: $0.00
+the implementer is working
+since 2032-02-03 12:20 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I01.md
+
+delegate: 0 of 2 runs
+=== I02
+# I02 feat: I02 fixes after an answer that an older driver recorded  (feat/i02)
+implement · running: fix   PR: https://github.com/example/widgets/pull/102   cost: $1.50
+the implementer is fixing: maintainer-note
+since 2032-02-03 13:20 UTC
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I02.md
+
+delegate: 0 of 2 runs
+=== I03
+# I03 feat: I03 has a delegate at work on a decision  (feat/i03)
+implement · running: delegate   PR: https://github.com/example/widgets/pull/103   cost: $0.00
+the delegate is answering the question (needs-decision)
+since 2032-02-03 13:35 UTC
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I03.md
+
+delegate: 1 of 2 runs
+=== I04
+# I04 feat: I04 waits for its dependencies  (feat/i04)
+implement · waiting: dependencies   PR: -   cost: $0.00
+waits for P06 to merge
+since 2032-02-03 09:07 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I04.md
+
+delegate: 0 of 2 runs
+=== I05
+# I05 feat: I05 waits for a dependency outside the run  (feat/i05)
+implement · waiting: outside-dependency   PR: -   cost: $0.00
+waits for V03, which are not in this run
+since 2032-02-03 09:08 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I05.md
+
+delegate: 0 of 2 runs
+=== I06
+# I06 feat: I06 owes a fix for red CI, with a queued note, a session and review comments  (feat/i06)
+implement · waiting: slot   PR: https://github.com/example/widgets/pull/106   cost: $4.75
+waits for a free slot
+since 2032-02-03 14:20 UTC
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I06.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #106 is ready for verification.
+=== I07
+# I07 feat: I07 backs off after its first implement run was cut off  (feat/i07)
+implement · waiting: backoff   PR: -   cost: $0.00
+waits until 2032-02-04 03:20 UTC after 1 failed run
+since 2032-02-03 14:30 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I07.md
+
+delegate: 0 of 2 runs
+=== I08
+# I08 feat: I08 is held  (feat/i08)
+implement · waiting: held   PR: https://github.com/example/widgets/pull/108   cost: $0.00
+held since 2032-02-03 14:40 UTC by maintainer
+since 2032-02-03 14:40 UTC
+way out: rollout release I08
+held since 2032-02-03T14:40:00.000Z by maintainer (rollout.mjs release I08)
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I08.md
+
+delegate: 0 of 2 runs
+=== I09
+# I09 feat: I09 asks for a decision the delegate passed on  (feat/i09)
+implement · needs-you: decision   PR: https://github.com/example/widgets/pull/109   cost: $0.00
+the implementer asks: Should the importer call the old client or the new one? (the delegate passed it on: The plan does not choose a client.)
+since 2032-02-03 14:52 UTC
+way out: rollout note I09 "..."
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I09.md
+
+question (needs-decision): Should the importer call the old client or the new one?
+The plan names both, and the code reads neither yet.
+
+delegate: 1 of 2 runs
+  escalate on needs-decision at 2032-02-03T14:51:00.000Z (I09-02-delegate): The plan does not choose a client.
+    plan: plan.md#importer
+=== I10
+# I10 feat: I10 reports an obstacle  (feat/i10)
+implement · needs-you: obstacle   PR: https://github.com/example/widgets/pull/110   cost: $0.00
+the implementer is blocked (environment): The sandbox cannot reach the package registry.
+since 2032-02-03 15:00 UTC
+way out: remove the cause, then rollout retry I10, or rollout note I10 "..."
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I10.md
+
+question (environment): The sandbox cannot reach the package registry.
+The plan names both, and the code reads neither yet.
+
+delegate: 0 of 2 runs
+=== I11
+# I11 feat: I11 ran out of fix attempts on a FAIL  (feat/i11)
+implement · needs-you: attempts-exhausted   PR: https://github.com/example/widgets/pull/111   cost: $0.00
+fix attempts exhausted (4)
+since 2032-02-03 15:10 UTC
+way out: remove the cause, then rollout retry I11, or rollout note I11 "..."
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I11.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #111 is ready for verification.
+=== I12
+# I12 feat: I12 stopped on repeated errors before it opened a PR  (feat/i12)
+implement · needs-you: errors   PR: -   cost: $0.00
+5 ticks in a row failed: gh pr create failed: HTTP 502
+since 2032-02-03 15:15 UTC
+way out: rollout retry I12
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I12.md
+
+delegate: 0 of 2 runs
+=== I13
+# I13 feat: I13 was closed over a decision  (feat/i13)
+implement · needs-you: closed   PR: https://github.com/example/widgets/pull/113   cost: $0.00
+the PR was closed on GitHub
+since 2032-02-03 15:25 UTC
+way out: act on GitHub. The driver reads it again every tick
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/I13.md
+
+delegate: 0 of 2 runs
+=== P01
+# P01 feat: P01 runs its commands  (feat/p01)
+pre-verify · running: commands   PR: https://github.com/example/widgets/pull/201   cost: $0.00
+the driver runs the pre-verify commands on 5ca1ab1
+since 2032-02-03 15:50 UTC
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/P01.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #201 is ready for verification.
+=== P02
+# P02 feat: P02 parked its first READY report while GitHub was down  (feat/p02)
+pre-verify · waiting: github   PR: -   cost: $0.00
+the READY report waits: GitHub does not answer
+since 2032-02-03 15:45 UTC
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/P02.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #202 is ready for verification.
+=== P03
+# P03 feat: P03 waits for CI again after its commands ran at the claimed head  (feat/p03)
+pre-verify · waiting: ci   PR: https://github.com/example/widgets/pull/203   cost: $0.00
+CI runs on 5ca1ab1: test, no run yet for lint
+since 2032-02-03 16:10 UTC
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/P03.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #203 is ready for verification.
+
+CI/WORKFLOW FILES CHANGED (review the diff before approving): .github/workflows/ci.yml
+
+files outside the manifest scope: docs/notes.md
+
+commands the driver ran at 5ca1ab1:
+  [pass] preVerify required: npm test (exit 0)
+  [fail] preVerify recommended: npm run lint (exit 1)
+    src/widgets/importer.mjs
+      12:7  error  tmp is never read
+=== P04
+# P04 feat: P04 waits for code scanning  (feat/p04)
+pre-verify · waiting: code-scanning-pending   PR: https://github.com/example/widgets/pull/204   cost: $0.00
+code scanning has not analysed 5ca1ab1 yet
+since 2032-02-03 16:00 UTC
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/P04.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #204 is ready for verification.
+=== P05
+# P05 feat: P05 waits for the external review  (feat/p05)
+pre-verify · waiting: external-review   PR: https://github.com/example/widgets/pull/205   cost: $0.00
+the review of 5ca1ab1 has not finished yet
+since 2032-02-03 16:01 UTC
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/P05.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #205 is ready for verification.
+=== P06
+# P06 feat: P06 waits for a slot  (feat/p06)
+pre-verify · waiting: slot   PR: https://github.com/example/widgets/pull/206   cost: $0.00
+waits for a free slot
+since 2032-02-03 16:02 UTC
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/P06.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #206 is ready for verification.
+=== P07
+# P07 feat: P07 is held by the driver  (feat/p07)
+pre-verify · waiting: held   PR: https://github.com/example/widgets/pull/207   cost: $0.00
+held since 2032-02-03 16:03 UTC by driver: cost over budget
+since 2032-02-03 16:03 UTC
+way out: rollout release P07
+held since 2032-02-03T16:03:00.000Z by driver: cost over budget (rollout.mjs release P07)
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/P07.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #207 is ready for verification.
+=== P08
+# P08 feat: P08 has new code scanning alerts  (feat/p08)
+pre-verify · needs-you: code-scanning-alerts   PR: https://github.com/example/widgets/pull/208   cost: $0.00
+new code scanning alerts: CodeQL js/sql-injection (high) src/widgets/db.mjs:12
+since 2032-02-03 16:04 UTC
+way out: act on GitHub. The driver reads it again every tick
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/P08.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #208 is ready for verification.
+=== P09
+# P09 feat: P09 stopped on repeated errors  (feat/p09)
+pre-verify · needs-you: errors   PR: https://github.com/example/widgets/pull/209   cost: $0.00
+4 ticks in a row failed: git worktree add failed
+since 2032-02-03 16:05 UTC
+way out: rollout retry P09
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/P09.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #209 is ready for verification.
+=== P10
+# P10 feat: P10 was closed over repeated errors  (feat/p10)
+pre-verify · needs-you: closed   PR: https://github.com/example/widgets/pull/210   cost: $0.00
+the PR was closed on GitHub
+since 2032-02-03 16:07 UTC
+way out: act on GitHub. The driver reads it again every tick
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/P10.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #210 is ready for verification.
+=== V01
+# V01 feat: V01 is verified again after a FAIL, with candidates from an external review  (feat/v01)
+verify · running: verify   PR: https://github.com/example/widgets/pull/301   cost: $6.50
+the verifier is checking 5ca1ab1
+since 2032-02-03 16:40 UTC
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/V01.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #301 is ready for verification.
+
+verifier: FAIL on 0ddba11 — One blocking finding.
+  [fail] the importer reads both formats
+  BLOCKING: F1: the importer drops the last line of a file without a newline.
+  note: The helper name tmp says nothing.
+
+external review of 5ca1ab1: 3 findings (1 high, 1 medium, 1 low), 1 fixed
+  line numbers refer to 0ddba11, the commit the review read
+  [high] review.correctness src/widgets/importer.mjs:42: A refunded line counts twice (X1 sent, no answer yet)
+  [medium] review.errors src/widgets/load.mjs:7: A failed read is retried forever (X2 sent, no answer yet)
+  [low] review.naming src/widgets/importer.mjs:12: A helper named tmp (shown only, below medium)
+  [medium] review.correctness src/widgets/total.mjs:30: A discount applied twice (fixed)
+=== V02
+# V02 feat: V02 waits for a slot, with the project criteria and a failing recommended command  (feat/v02)
+verify · waiting: slot   PR: https://github.com/example/widgets/pull/302   cost: $0.00
+waits for a free slot
+since 2032-02-03 16:25 UTC
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/V02.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #302 is ready for verification.
+
+CI/WORKFLOW FILES CHANGED (review the diff before approving): .github/workflows/ci.yml
+
+files outside the manifest scope: docs/notes.md
+
+commands the driver ran at 5ca1ab1:
+  [pass] preVerify required: npm test (exit 0)
+  [fail] preVerify recommended: npm run lint (exit 1)
+    src/widgets/importer.mjs
+      12:7  error  tmp is never read
+=== V03
+# V03 feat: V03 backs off after failed verifier runs  (feat/v03)
+verify · waiting: backoff   PR: https://github.com/example/widgets/pull/303   cost: $0.00
+waits until 2032-02-04 04:10 UTC after 2 failed runs
+since 2032-02-03 16:26 UTC
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/V03.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #303 is ready for verification.
+=== V04
+# V04 feat: V04 is held  (feat/v04)
+verify · waiting: held   PR: https://github.com/example/widgets/pull/304   cost: $0.00
+held since 2032-02-03 16:27 UTC by maintainer: waiting for the design review
+since 2032-02-03 16:27 UTC
+way out: rollout release V04
+held since 2032-02-03T16:27:00.000Z by maintainer: waiting for the design review (rollout.mjs release V04)
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/V04.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #304 is ready for verification.
+=== V05
+# V05 feat: V05 disputes a finding  (feat/v05)
+verify · needs-you: dispute   PR: https://github.com/example/widgets/pull/305   cost: $0.00
+the verifier upholds F2, which the implementer disputes
+since 2032-02-03 16:33 UTC
+way out: rollout note V05 "..."
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/V05.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #305 is ready for verification.
+
+verifier: FAIL on 5ca1ab1 — A disputed finding is still open.
+  BLOCKING: F2: a failed read is retried forever.
+=== V06
+# V06 feat: V06 ran out of verify attempts  (feat/v06)
+verify · needs-you: attempts-exhausted   PR: https://github.com/example/widgets/pull/306   cost: $0.00
+verify attempts exhausted (3)
+since 2032-02-03 16:34 UTC
+way out: remove the cause, then rollout retry V06, or rollout note V06 "..."
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/V06.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #306 is ready for verification.
+=== V07
+# V07 feat: V07 stopped on repeated errors  (feat/v07)
+verify · needs-you: errors   PR: https://github.com/example/widgets/pull/307   cost: $0.00
+5 ticks in a row failed: the worktree is not at the claimed head
+since 2032-02-03 16:35 UTC
+way out: rollout retry V07
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/V07.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #307 is ready for verification.
+=== V08
+# V08 feat: V08 was closed over a dispute  (feat/v08)
+verify · needs-you: closed   PR: https://github.com/example/widgets/pull/308   cost: $0.00
+the PR was closed on GitHub
+since 2032-02-03 16:38 UTC
+way out: act on GitHub. The driver reads it again every tick
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/V08.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #308 is ready for verification.
+
+verifier: FAIL on 5ca1ab1 — A disputed finding is still open.
+  BLOCKING: F2: a failed read is retried forever.
+=== M01
+# M01 feat: M01 is merged by the driver, approved before approvals had a channel  (feat/m01)
+merge · running: merge   PR: https://github.com/example/widgets/pull/401   cost: $0.00
+merging 5ca1ab1
+since 2032-02-03 18:20 UTC
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+approved by: an unknown login, not on GitHub
+trace: the last write failed: POST repos/example/widgets/issues/401/comments: HTTP 422: Validation Failed
+gate: merge
+brief: <rollout>/briefs/M01.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #401 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/401/files
+=== M02
+# M02 feat: M02 waits for a dependency  (feat/m02)
+merge · waiting: dependencies   PR: https://github.com/example/widgets/pull/402   cost: $0.00
+waits for M13 to merge
+since 2032-02-03 18:20 UTC
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+gate: wait — dependencies not merged: M13
+brief: <rollout>/briefs/M02.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #402 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/402/files
+=== M03
+# M03 feat: M03 waits for CI, by a verdict that kept no merge state, commit or time  (feat/m03)
+merge · waiting: ci   PR: https://github.com/example/widgets/pull/403   cost: $0.00
+CI runs on 5ca1ab1: test
+since 2032-02-03 18:20 UTC
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+gate: wait — CI pending (missing: -; running: test)
+brief: <rollout>/briefs/M03.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #403 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/403/files
+=== M04
+# M04 feat: M04 waits for a red base, by a verdict that kept no time  (feat/m04)
+merge · waiting: base-red   PR: https://github.com/example/widgets/pull/404   cost: $0.00
+main is red at ba5eba1: test. Merges wait until it is green
+since 2032-02-03 18:20 UTC
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+gate: wait — main is red: test
+brief: <rollout>/briefs/M04.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #404 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/404/files
+=== M05
+# M05 feat: M05 waits for a pending base  (feat/m05)
+merge · waiting: base-pending   PR: https://github.com/example/widgets/pull/405   cost: $0.00
+main is not green yet at ba5eba1
+since 2032-02-03 18:20 UTC
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/M05.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #405 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/405/files
+=== M06
+# M06 feat: M06 waits for the gate, with a run left from an escalation it was retried from, and a label error  (feat/m06)
+merge · waiting: gate-pending   PR: https://github.com/example/widgets/pull/406   cost: $0.00
+verified, the merge gate has not checked it yet
+since 2032-02-03 18:20 UTC
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/M06.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #406 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/406/files
+=== M07
+# M07 feat: M07 waits for GitHub to compute mergeability, with a verification an older driver recorded with no patch  (feat/m07)
+merge · waiting: mergeable-unknown   PR: https://github.com/example/widgets/pull/407   cost: $0.00
+GitHub has not computed whether the PR merges
+since 2032-02-03 18:20 UTC
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch undefined)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/M07.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #407 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/407/files
+=== M08
+# M08 feat: M08 waits on the merge state, with a verdict and no verdict list  (feat/m08)
+merge · waiting: github-merge-state   PR: https://github.com/example/widgets/pull/408   cost: $0.00
+GitHub's merge state is BEHIND
+since 2032-02-03 18:20 UTC
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+gate: wait — GitHub merge state is BEHIND
+brief: <rollout>/briefs/M08.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #408 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/408/files
+=== M09
+# M09 feat: M09 waits for code scanning  (feat/m09)
+merge · waiting: code-scanning-pending   PR: https://github.com/example/widgets/pull/409   cost: $0.00
+code scanning has not analysed 5ca1ab1 yet
+since 2032-02-03 18:20 UTC
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/M09.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #409 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/409/files
+=== M10
+# M10 feat: M10 waits out the merge delay after an approval from the inbox that GitHub shows too  (feat/m10)
+merge · waiting: merge-delay   PR: https://github.com/example/widgets/pull/410   cost: $0.00
+approved, merges at 2032-02-04 01:50 UTC
+since 2032-02-03 18:20 UTC
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e
+author: widget-lead   approval: rollout approve
+approved by: widget-lead, on GitHub too as review 4242
+trace: not written yet
+brief: <rollout>/briefs/M10.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #410 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with: rollout.mjs approve M10 --dir <rollout>
+=== M11
+# M11 feat: M11 is queued after another PR  (feat/m11)
+merge · waiting: queued   PR: https://github.com/example/widgets/pull/411   cost: $0.00
+ready after PR #401: one PR is ready at a time
+since 2032-02-03 18:20 UTC
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+gate: wait — after PR #401
+brief: <rollout>/briefs/M11.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #411 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/411/files
+=== M12
+# M12 feat: M12 waits while a review is in progress  (feat/m12)
+merge · waiting: review-in-progress   PR: https://github.com/example/widgets/pull/412   cost: $0.00
+the maintainer is reviewing, last comment at 2032-02-03 18:05 UTC
+since 2032-02-03 18:20 UTC
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/M12.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #412 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/412/files
+=== M13
+# M13 feat: M13 is held  (feat/m13)
+merge · waiting: held   PR: https://github.com/example/widgets/pull/413   cost: $0.00
+held since 2032-02-03 18:10 UTC by maintainer: release after the demo
+since 2032-02-03 18:20 UTC
+way out: rollout release M13
+held since 2032-02-03T18:10:00.000Z by maintainer: release after the demo (rollout.mjs release M13)
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+gate: wait — held by maintainer: release after the demo (rollout release M13)
+brief: <rollout>/briefs/M13.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #413 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/413/files
+=== M14
+# M14 feat: M14 needs an approval, with a patch first seen after the GitHub review  (feat/m14)
+merge · needs-you: approve   PR: https://github.com/example/widgets/pull/414   cost: $0.00
+verified, waits for your approval
+since 2032-02-03 18:20 UTC
+way out: rollout approve M14
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/M14.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #414 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/414/files
+=== M15
+# M15 feat: M15 waits for a GitHub review, with a patch first seen before it  (feat/m15)
+merge · needs-you: review   PR: https://github.com/example/widgets/pull/415   cost: $0.00
+verified, waits for a maintainer's review on GitHub
+since 2032-02-03 18:20 UTC
+way out: act on GitHub. The driver reads it again every tick
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+approved by: widget-lead, not on GitHub: HTTP 422: cannot approve your own pull request
+trace: not written yet
+brief: <rollout>/briefs/M15.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #415 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/415/files
+=== M16
+# M16 feat: M16 has changes requested  (feat/m16)
+merge · needs-you: changes-requested   PR: https://github.com/example/widgets/pull/416   cost: $0.00
+a maintainer requested changes on GitHub
+since 2032-02-03 18:20 UTC
+way out: act on GitHub. The driver reads it again every tick
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/M16.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #416 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/416/files
+=== M17
+# M17 feat: M17 is ready to merge by hand  (feat/m17)
+merge · needs-you: merge-by-hand   PR: https://github.com/example/widgets/pull/417   cost: $0.00
+ready: merge it on GitHub (CLEAN)
+since 2032-02-03 18:20 UTC
+way out: act on GitHub. The driver reads it again every tick
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+gate: ready
+brief: <rollout>/briefs/M17.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #417 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/417/files
+=== M18
+# M18 feat: M18 is blocked by GitHub  (feat/m18)
+merge · needs-you: github-blocked   PR: https://github.com/example/widgets/pull/418   cost: $0.00
+the rollout gate passes, GitHub's ruleset still blocks the merge
+since 2032-02-03 18:20 UTC
+way out: act on GitHub. The driver reads it again every tick
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+gate: wait — GitHub still blocks the merge
+brief: <rollout>/briefs/M18.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #418 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/418/files
+=== M19
+# M19 feat: M19 had its merge refused  (feat/m19)
+merge · needs-you: merge-refused   PR: https://github.com/example/widgets/pull/419   cost: $0.00
+GitHub refused the merge: Base branch was modified
+since 2032-02-03 18:20 UTC
+way out: rollout retry M19
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+gate: wait — Base branch was modified
+brief: <rollout>/briefs/M19.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #419 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+
+Approve with a review on GitHub: https://github.com/example/widgets/pull/419/files
+=== M20
+# M20 feat: M20 is blocked by the gate  (feat/m20)
+merge · needs-you: gate-blocked   PR: https://github.com/example/widgets/pull/420   cost: $0.00
+the gate blocks the merge (missing-label): PR lacks label rollout:demo
+since 2032-02-03 18:20 UTC
+way out: act on GitHub. The driver reads it again every tick
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+gate: block — PR lacks label rollout:demo
+brief: <rollout>/briefs/M20.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #420 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+=== M21
+# M21 feat: M21 has new code scanning alerts  (feat/m21)
+merge · needs-you: code-scanning-alerts   PR: https://github.com/example/widgets/pull/421   cost: $0.00
+new code scanning alerts: CodeQL js/xss (medium) src/widgets/view.mjs:30
+since 2032-02-03 18:20 UTC
+way out: act on GitHub. The driver reads it again every tick
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/M21.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #421 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+=== M22
+# M22 feat: M22 stopped on repeated errors  (feat/m22)
+merge · needs-you: errors   PR: https://github.com/example/widgets/pull/422   cost: $0.00
+5 ticks in a row failed: gh: HTTP 502
+since 2032-02-03 18:20 UTC
+way out: rollout retry M22
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/M22.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #422 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+=== M23
+# M23 feat: M23 was closed while it waited for a stale review  (feat/m23)
+merge · needs-you: closed   PR: https://github.com/example/widgets/pull/423   cost: $0.00
+the PR was closed on GitHub
+since 2032-02-03 18:20 UTC
+way out: act on GitHub. The driver reads it again every tick
+verified: 5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab1e (patch patch-5ca1)   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/M23.md
+
+delegate: 0 of 2 runs
+
+implementer: PR #423 is ready for verification.
+
+verifier: PASS on 5ca1ab1 — Every checklist item holds.
+  [pass] the importer reads both formats
+=== D01
+# D01 feat: D01 was merged by the driver  (feat/d01)
+merged   PR: https://github.com/example/widgets/pull/501   cost: $3.00
+merged as c0ffee0
+verified: beadfeedbeadfeedbeadfeedbeadfeedbeadfeed (patch patch-d01)   approved: beadfeedbeadfeedbeadfeedbeadfeedbeadfeed
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+approved by: widget-lead, on GitHub too as review 4101
+trace: written at 2032-02-03T10:13:00.000Z
+gate: merge
+brief: <rollout>/briefs/D01.md
+
+delegate: 0 of 2 runs
+=== D02
+# D02 feat: D02 was merged on GitHub while it was verified  (feat/d02)
+merged   PR: https://github.com/example/widgets/pull/502   cost: $0.00
+merged as facade0
+verified: no   approved: no
+author: widget-agent   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/D02.md
+
+delegate: 0 of 2 runs
+=== D03
+# D03 feat: D03 was merged before merges had a record  (feat/d03)
+merged   PR: https://github.com/example/widgets/pull/503   cost: $0.00
+merged as decade0
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/D03.md
+
+delegate: 0 of 2 runs
+=== D04
+# D04 feat: D04 was merged with neither a record nor a merge commit  (feat/d04)
+merged   PR: https://github.com/example/widgets/pull/504   cost: $0.00
+merged
+verified: no   approved: no
+author: ?   approval: a maintainer review on GitHub (widget-lead)
+trace: not written yet
+brief: <rollout>/briefs/D04.md
+
+delegate: 0 of 2 runs
