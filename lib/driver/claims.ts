@@ -2,7 +2,7 @@ import * as transitions from '../transitions.ts'
 import { candidates, heldRefutations, matchKey, selectCandidates } from '../review.ts'
 import type { ReviewRead } from '../review.ts'
 import { REVIEW_SEVERITIES } from '../state.ts'
-import type { IsoTime, PreVerifyStatus, Review, ReviewFinding, ReviewSeverity } from '../state.ts'
+import type { DeepReadonly, IsoTime, PreVerifyStatus, Review, ReviewFinding, ReviewSeverity } from '../state.ts'
 import { EVIDENCE_CHARS, launch, launchPreVerify, passHolds, preVerifyJob } from './runs.ts'
 import type { RunEntry, RunPr, RunsContext } from './runs.ts'
 
@@ -73,20 +73,8 @@ interface ScanFindings {
   reasons: string[]
 }
 
-interface GateCheckMarker {
-  claimedAt: IsoTime | null
-  sha: string | null
-  seen: string[]
-}
-
-// The fields of an entry this module reads beside the ones runs.ts types.
-export type ClaimEntry = RunEntry & {
-  notified: { gateChecks?: GateCheckMarker | null; codeScanningUnavailable?: boolean; codeScanningWait?: string | null }
-  patchSinceId?: string | null
-  patchSince?: IsoTime | null
-  outOfScope?: string[]
-  workflowFiles?: string[]
-}
+// Only lib/transitions.ts writes an entry. This module changes one through its transitions.
+export type ClaimEntry = RunEntry
 
 interface ClaimLedger {
   prs: Record<string, ClaimEntry>
@@ -135,8 +123,8 @@ export interface ClaimsContext {
   judge: {
     policyViolations: (manifest: ClaimManifest, pr: ClaimPr, facts: ClaimFacts) => string[]
     codeScanningFindings: (manifest: ClaimManifest, facts: ClaimFacts) => ScanFindings
-    outOfScope: (manifest: ClaimManifest, pr: ClaimPr, facts: ClaimFacts, briefScope: string[]) => string[]
-    undeclaredOutOfScope: (outside: string[], deviations: unknown[]) => string[]
+    outOfScope: (manifest: ClaimManifest, pr: ClaimPr, facts: ClaimFacts, briefScope: readonly string[]) => string[]
+    undeclaredOutOfScope: (outside: readonly string[], deviations: readonly unknown[]) => string[]
   }
   codeScanningNote: (manifest: ClaimManifest, reasons: string[]) => string
   checks: {
@@ -457,7 +445,7 @@ async function candidateList(context: ClaimsContext, entry: ClaimEntry, sha: str
 async function heldKeys(
   context: ClaimsContext,
   entry: ClaimEntry,
-  { review, minSeverity, recheck, sha }: { review: Review; minSeverity: ReviewSeverity; recheck: string[]; sha: string },
+  { review, minSeverity, recheck, sha }: { review: DeepReadonly<Review>; minSeverity: ReviewSeverity; recheck: string[]; sha: string },
 ): Promise<string[]> {
   const refuted = entry.reviewMemory?.refuted ?? []
   const firsts = new Map<string, ReviewFinding>()
@@ -571,7 +559,7 @@ export function storedReview({ now }: { now: () => IsoTime }, sha: string, run: 
   }
 }
 
-export function reviewCheck(review: Review, minSeverity: ReviewSeverity): { result: string; evidence: string } {
+export function reviewCheck(review: DeepReadonly<Review>, minSeverity: ReviewSeverity): { result: string; evidence: string } {
   if (review.skipped !== null) {
     return { result: 'skip', evidence: review.skipped }
   }

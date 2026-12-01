@@ -1,5 +1,5 @@
 import { REVIEW_SEVERITIES } from './state.ts'
-import type { CommitStamp, Review, ReviewFinding, ReviewMemory, ReviewSeverity, SentCandidate } from './state.ts'
+import type { CommitStamp, DeepReadonly, Review, ReviewFinding, ReviewMemory, ReviewSeverity, SentCandidate } from './state.ts'
 
 // The result of an external review: the review.json its workflow uploads as an
 // artifact. This module checks the file against its contract and cuts its
@@ -56,7 +56,7 @@ function rank(finding: Pick<ReviewFinding, 'severity'>): number {
 }
 
 // Array.prototype.sort is stable, so one severity keeps the file's order.
-function bySeverity(findings: ReviewFinding[]): ReviewFinding[] {
+function bySeverity<Item extends Pick<ReviewFinding, 'severity'>>(findings: readonly Item[]): Item[] {
   return [...findings].sort((left, right) => rank(left) - rank(right))
 }
 
@@ -199,9 +199,9 @@ export function matchKey(finding: Pick<ReviewFinding, 'criterion' | 'file' | 'ti
 }
 
 export function candidates(
-  review: Pick<Review, 'findings'>,
+  review: DeepReadonly<Pick<Review, 'findings'>>,
   minSeverity: ReviewSeverity,
-): { candidates: ReviewFinding[]; below: ReviewFinding[] } {
+): { candidates: DeepReadonly<ReviewFinding>[]; below: DeepReadonly<ReviewFinding>[] } {
   const limit = REVIEW_SEVERITIES.indexOf(minSeverity)
   const sorted = bySeverity(review.findings)
 
@@ -214,10 +214,10 @@ export function candidates(
 // `recheck` holds the keys of the current findings to re-check, which the verifier checks by their F id instead.
 // `held` holds the keys of the refutations that still hold. Both go before the cap, so neither takes one of the places.
 export function selectCandidates(
-  review: Pick<Review, 'findings'>,
+  review: DeepReadonly<Pick<Review, 'findings'>>,
   minSeverity: ReviewSeverity,
-  recheck: string[],
-  held: string[] = [],
+  recheck: readonly string[],
+  held: readonly string[] = [],
 ): { id: string; key: string }[] {
   const keys = candidates(review, minSeverity)
     .candidates.map(matchKey)
@@ -228,7 +228,7 @@ export function selectCandidates(
 
 // A refutation holds only while the file it was made on has the same blob id at the head. `blobs` maps a key to the
 // blob read at the head. A file that is gone, or was not there, has no id to match.
-export function heldRefutations(refuted: ReviewMemory['refuted'], blobs: ReadonlyMap<string, string | null>): string[] {
+export function heldRefutations(refuted: DeepReadonly<ReviewMemory['refuted']>, blobs: ReadonlyMap<string, string | null>): string[] {
   return refuted.filter((record) => record.blob !== null && record.blob === blobs.get(record.key)).map((record) => record.key)
 }
 
@@ -244,17 +244,17 @@ export function readAfterVerification(review: Pick<Review, 'sha' | 'at'>, verifi
 
 // The findings at or above minSeverity whose key never went to a verifier. A refuted key went to one, so no blob is compared.
 export function newFindings(
-  review: Pick<Review, 'findings'>,
+  review: DeepReadonly<Pick<Review, 'findings'>>,
   minSeverity: ReviewSeverity,
-  memory: ReviewMemory | null | undefined,
-): ReviewFinding[] {
+  memory: DeepReadonly<ReviewMemory> | null | undefined,
+): DeepReadonly<ReviewFinding>[] {
   const seen = new Set([...(memory?.sent ?? []), ...(memory?.refuted ?? []).map((record) => record.key)])
 
   return candidates(review, minSeverity).candidates.filter((finding) => !seen.has(matchKey(finding)))
 }
 
 // The prompt and the judgment of the verdict both read this, so they never disagree.
-export function sentCandidates(review: Pick<Review, 'findings' | 'candidates'>): SentCandidate[] {
+export function sentCandidates(review: DeepReadonly<Pick<Review, 'findings' | 'candidates'>>): SentCandidate[] {
   return review.candidates.flatMap((candidate) => {
     const finding = review.findings.find((item) => matchKey(item) === candidate.key)
 

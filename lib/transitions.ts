@@ -2,13 +2,17 @@ import { GATE_BLOCK_CODES, QUESTION_KINDS, ROLES, STAGE_STATUSES } from './state
 import type {
   BudgetRole,
   Channel,
+  CommandRecord,
   CommitStamp,
+  DeepReadonly,
   Entry,
   Feedback,
+  Findings,
   Fix,
   FixReason,
   GateBlockCode,
   GitHubLogin,
+  HandledFeedback,
   Head,
   Hold,
   IsoTime,
@@ -21,6 +25,7 @@ import type {
   OpenStage,
   Question,
   QuestionKind,
+  ReadyReport,
   Review,
   ReviewMemory,
   Role,
@@ -30,6 +35,7 @@ import type {
   Status,
   StatusAt,
   TraceRecord,
+  VerdictRecord,
   WaitingDetails,
   WaitingOf,
 } from './state.ts'
@@ -90,8 +96,8 @@ interface GateFacts {
   mainChecks: { sha?: string | null; failing: string[] }
 }
 
-// The fields of a stored entry beside its stage and status, as far as this
-// module and the commands read or write them. The optional ones are missing
+// The fields of a stored entry beside its stage and status, as far as the
+// driver reads or writes them. The optional ones are missing
 // from an entry until the driver first sets them.
 interface StoredFields {
   fix: Fix | null
@@ -107,8 +113,11 @@ interface StoredFields {
   // `question` is the question the delegate works on. Only a running delegate reads it.
   delegate: { runs: number; lastQuestion: string | null; limitNotified: boolean; answers: unknown[]; question: Question | null }
   refunds?: number
-  findings: unknown
-  ready: unknown
+  findings: Findings | null
+  // The last verdict, and the last 10.
+  verdict?: VerdictRecord | null
+  verdicts?: VerdictRecord[]
+  ready: ReadyReport | null
   // The READY report in `ready` waits to be checked against GitHub.
   reportUnchecked: boolean
   // The no-report fix the PR owes comes from a first implement run, so with no session the next run is implement again.
@@ -117,6 +126,8 @@ interface StoredFields {
   sessionId: string | null
   // The last cost an agent reported for the session in sessionId. It covers the session from its start.
   sessionCostUsd: number
+  costUsd: number
+  modelRaised?: boolean
   claimedSha: string | null
   claimedAt: IsoTime | null
   claimPatchId?: string | null
@@ -124,6 +135,8 @@ interface StoredFields {
   briefAnswers: { question: string | null; answer: string }[]
   briefScope?: string[]
   briefHeads: Head[]
+  // The heads in briefHeads that merged with another patch than the brief saw, as the last implement run read them.
+  briefDrift?: { id: string; sha: string }[]
   briefAt?: IsoTime
   previewConflict: string | null
   retryAfter?: IsoTime | null
@@ -133,6 +146,9 @@ interface StoredFields {
   lastError: string | null
   mergeSha?: string
   commands: (CommitStamp & { key: string }) | null
+  preVerify?: { sha: string; at: IsoTime; results: CommandRecord[] } | null
+  // The head whose commands left a worktree the driver still has to clean up.
+  preVerifyCleanup?: string | null
   // The needs-you status a close replaced, which the reopen brings back.
   closedFrom?: Status | null
   // Missing on a merge an older driver recorded, and on a dependency outside the run.
@@ -146,6 +162,7 @@ interface StoredFields {
   author?: GitHubLogin | null
   notified: Partial<Notified>
   stageLabels: string[]
+  stageLabelError?: string | null
   patchSinceId?: string | null
   patchSince?: IsoTime | null
   outOfScope?: string[]
@@ -153,6 +170,7 @@ interface StoredFields {
   verifyCriteria: unknown[] | null
   feedbackSeen?: string[]
   feedbackInFix?: Feedback['inFix']
+  feedbackHandled?: HandledFeedback[]
   feedbackWaiting?: boolean
 }
 
@@ -162,6 +180,9 @@ type Placement<Member> = Member extends Entry ? Pick<Member, 'stage' | 'status'>
 // only its stage and status from it, member by member, so a status of
 // another stage does not compile.
 export type PrEntry = Placement<Entry> & StoredFields
+
+// An entry as every module but this one gets it: an assignment to any of its members does not compile.
+export type EntryView = DeepReadonly<PrEntry>
 
 // A status as a transition decides it. The write gives it its time.
 type Unstamped<Union> = Union extends unknown ? Omit<Union, 'since'> : never
@@ -210,6 +231,7 @@ const OBSTACLE_KINDS = ['environment', 'ci', 'stuck', 'code-scanning'] as const 
 const MAX_REFUNDS = 5
 const MAX_SENT_KEYS = 500
 const MAX_REFUTED = 200
+const NOTES_KEPT = 20
 
 // includes() on an `as const` list refuses a value outside the list, which is the value it is asked about.
 function listed(list: readonly string[], value: string | null | undefined): boolean {
@@ -266,12 +288,18 @@ export function fixReasonCode(reason: string | null | undefined, gateCode: strin
 
 // The detail of a status event. Its status kind is `status`, because a `kind`
 // would replace the event's own. A merged PR has neither status nor code.
-export function statusDetail(entry: PrEntry) {
+export function statusDetail(entry: EntryView) {
   return { stage: entry.stage ?? null, status: entry.status?.kind ?? null, code: entry.status?.code ?? null }
 }
 
+// The one place a view turns into an entry that can be written. Every transition
+// that writes calls it first, so no other module can change an entry.
+function writes(entry: EntryView): asserts entry is PrEntry {
+  void entry
+}
+
 // The question of a needs-you status that asks one.
-export function statusQuestion(status: Status | null): Question | null {
+export function statusQuestion(status: DeepReadonly<Status> | null): DeepReadonly<Question> | null {
   if (status?.kind !== 'needs-you') {
     return null
   }
@@ -284,7 +312,7 @@ export function statusQuestion(status: Status | null): Question | null {
 }
 
 // A block waits for an answer or for GitHub, or the delegate works on its question.
-export function waitsOnBlock(entry: Pick<PrEntry, 'status'>): boolean {
+export function waitsOnBlock(entry: Pick<EntryView, 'status'>): boolean {
   const status = entry.status
 
   if (status?.kind === 'running') {
@@ -294,12 +322,12 @@ export function waitsOnBlock(entry: Pick<PrEntry, 'status'>): boolean {
   return status?.kind === 'needs-you' && listed(BLOCK_CODES, status.code)
 }
 
-export function waitsOnEscalation(entry: Pick<PrEntry, 'status'>): boolean {
+export function waitsOnEscalation(entry: Pick<EntryView, 'status'>): boolean {
   return entry.status?.kind === 'needs-you' && listed(ESCALATION_CODES, entry.status.code)
 }
 
 // A claim waiting for its check: its commands run, or it waits with its report checked.
-export function claimWaits(entry: PrEntry): boolean {
+export function claimWaits(entry: EntryView): boolean {
   const status = entry.status
 
   if (entry.stage !== 'pre-verify' || !status) {
@@ -380,20 +408,22 @@ function openStage(entry: PrEntry): OpenStage {
 
 // The verifier still finds open what the implementer disputed. A note sends
 // the PR to a fix run with the findings.
-export function escalatedOverDispute(entry: PrEntry): boolean {
+export function escalatedOverDispute(entry: EntryView): boolean {
   return entry.status?.kind === 'needs-you' && entry.status.code === 'dispute'
 }
 
 // A PR sent to a fix run is no longer verified, so a retry can never send
 // the unchanged patch back to the gate and drop the fix it was sent for.
-export function toFix(entry: PrEntry, reason: string, note: string, { code, at }: { code: FixReason; at: IsoTime }): void {
+export function toFix(entry: EntryView, reason: string, note: string, { code, at }: { code: FixReason; at: IsoTime }): void {
+  writes(entry)
   entry.fixReason = reason
   entry.fixNote = note
   entry.verified = null
   place(entry, 'implement', resting(entry, at), { since: at, fix: { reason: code, note, since: at } })
 }
 
-export function joinFix(entry: PrEntry, note: string): void {
+export function joinFix(entry: EntryView, note: string): void {
+  writes(entry)
   entry.fixNote = `${entry.fixNote ?? ''}\n\n${note}`
 
   if (entry.fix) {
@@ -401,23 +431,27 @@ export function joinFix(entry: PrEntry, note: string): void {
   }
 }
 
-export function answerBrief(entry: PrEntry, question: string | null, text: string, at: IsoTime): void {
+export function answerBrief(entry: EntryView, question: string | null, text: string, at: IsoTime): void {
+  writes(entry)
   entry.briefAnswers = [...(entry.briefAnswers ?? []), { question, answer: text }]
   entry.attempts.brief = Math.max(0, entry.attempts.brief - 1)
   place(entry, 'brief', resting(entry, at), { since: at })
 }
 
-export function toPending(entry: PrEntry, at: IsoTime): void {
+export function toPending(entry: EntryView, at: IsoTime): void {
+  writes(entry)
   place(entry, 'brief', resting(entry, at), { since: at })
 }
 
-export function briefWaits(entry: PrEntry, key: string, { heads, at }: { heads: Head[]; at: IsoTime }): void {
+export function briefWaits(entry: EntryView, key: string, { heads, at }: { heads: Head[]; at: IsoTime }): void {
+  writes(entry)
   entry.attempts.brief = Math.max(0, entry.attempts.brief - 1)
   entry.previewConflict = key
   place(entry, 'brief', { kind: 'waiting', code: 'dependencies-merge', heads }, { since: at })
 }
 
-export function briefWritten(entry: PrEntry, { scope, heads, at }: { scope: string[]; heads: Head[]; at: IsoTime }): void {
+export function briefWritten(entry: EntryView, { scope, heads, at }: { scope: string[]; heads: Head[]; at: IsoTime }): void {
+  writes(entry)
   entry.briefScope = scope
   entry.briefHeads = heads
   entry.previewConflict = null
@@ -428,7 +462,9 @@ export function briefWritten(entry: PrEntry, { scope, heads, at }: { scope: stri
 }
 
 // The run's name follows once the driver reserved it, see runName.
-export function runStarted(entry: PrEntry, role: BudgetRole, { at, sha = '' }: { at: IsoTime; sha?: string }): void {
+export function runStarted(entry: EntryView, role: BudgetRole, { at, sha = '' }: { at: IsoTime; sha?: string }): void {
+  writes(entry)
+
   if (role === 'brief') {
     place(entry, 'brief', { kind: 'running', code: 'brief-write', run: '' }, { since: at })
   } else if (role === 'implement') {
@@ -444,7 +480,9 @@ export function runStarted(entry: PrEntry, role: BudgetRole, { at, sha = '' }: {
 
 // A run that did no work (a stop, an outage, a quota wall, a crash) gives
 // its attempt back, MAX_REFUNDS times in a PR at most.
-export function refundAttempt(entry: PrEntry, role: BudgetRole): void {
+export function refundAttempt(entry: EntryView, role: BudgetRole): void {
+  writes(entry)
+
   const refunds = entry.refunds ?? 0
 
   if (entry.attempts[role] <= 0 || refunds >= MAX_REFUNDS) {
@@ -457,7 +495,9 @@ export function refundAttempt(entry: PrEntry, role: BudgetRole): void {
 
 // A fix run that fails keeps the fix it ran for, so the next run still has
 // its reason and note. Any other run on implement owes a no-report fix.
-export function runFailed(entry: PrEntry, role: BudgetRole, at: IsoTime): void {
+export function runFailed(entry: EntryView, role: BudgetRole, at: IsoTime): void {
+  writes(entry)
+
   const fix = entry.fix
 
   entry.reportUnchecked = false
@@ -484,13 +524,15 @@ function rest(entry: PrEntry, role: BudgetRole, { at, fix }: { at: IsoTime; fix:
   }
 }
 
-export function reportWaits(entry: PrEntry, at: IsoTime): void {
+export function reportWaits(entry: EntryView, at: IsoTime): void {
+  writes(entry)
   entry.reportUnchecked = true
   entry.implementCutOff = false
   place(entry, 'pre-verify', GITHUB, { since: at })
 }
 
-export function reportUsed(entry: PrEntry): void {
+export function reportUsed(entry: EntryView): void {
+  writes(entry)
   entry.reportUnchecked = false
   entry.implementCutOff = false
 }
@@ -513,7 +555,8 @@ function dropOtherTrace(entry: PrEntry, pr: number): void {
   }
 }
 
-export function toClaimed(entry: PrEntry, { pr, sha, at }: CommitStamp & { pr: number }): void {
+export function toClaimed(entry: EntryView, { pr, sha, at }: CommitStamp & { pr: number }): void {
+  writes(entry)
   dropOtherTrace(entry, pr)
   entry.pr = pr
   entry.claimedSha = sha
@@ -525,7 +568,8 @@ export function toClaimed(entry: PrEntry, { pr, sha, at }: CommitStamp & { pr: n
 }
 
 // Another patch is verified and approved again from the start.
-export function claimNewHead(entry: PrEntry, { sha, at }: CommitStamp): void {
+export function claimNewHead(entry: EntryView, { sha, at }: CommitStamp): void {
+  writes(entry)
   entry.verified = null
   entry.approved = null
   entry.claimedSha = sha
@@ -536,7 +580,8 @@ export function claimNewHead(entry: PrEntry, { sha, at }: CommitStamp): void {
 }
 
 // The claim check found the PR on another head. The status is the claim check's to write.
-export function claimMoved(entry: PrEntry, { sha, at }: CommitStamp): void {
+export function claimMoved(entry: EntryView, { sha, at }: CommitStamp): void {
+  writes(entry)
   entry.claimedSha = sha
   entry.claimedAt = at
   entry.ciPendingSince = null
@@ -544,7 +589,9 @@ export function claimMoved(entry: PrEntry, { sha, at }: CommitStamp): void {
 }
 
 // True when the key is new for the claim and head, so the check is logged once.
-export function gateCheckLogged(entry: PrEntry, key: string): boolean {
+export function gateCheckLogged(entry: EntryView, key: string): boolean {
+  writes(entry)
+
   const { claimedAt, claimedSha: sha } = entry
   const current = entry.notified.gateChecks
   const marker = current?.claimedAt === claimedAt && current?.sha === sha ? current : { claimedAt, sha, seen: [] }
@@ -559,32 +606,39 @@ export function gateCheckLogged(entry: PrEntry, key: string): boolean {
   return true
 }
 
-export function noticed<Key extends keyof Notified>(entry: PrEntry, key: Key, value: Notified[Key]): void {
+export function noticed<Key extends keyof Notified>(entry: EntryView, key: Key, value: Notified[Key]): void {
+  writes(entry)
   entry.notified[key] = value
 }
 
-export function authorRead(entry: PrEntry, author: GitHubLogin | null): void {
+export function authorRead(entry: EntryView, author: GitHubLogin | null): void {
+  writes(entry)
   entry.author = author
 }
 
-export function labelsRead(entry: PrEntry, labels: string[]): void {
+export function labelsRead(entry: EntryView, labels: string[]): void {
+  writes(entry)
   entry.stageLabels = labels
 }
 
-export function ciSettled(entry: PrEntry): void {
+export function ciSettled(entry: EntryView): void {
+  writes(entry)
   entry.ciPendingSince = null
 }
 
 // The stall counts from the first read that found CI pending.
-export function ciPendingSeen(entry: PrEntry, at: IsoTime): void {
+export function ciPendingSeen(entry: EntryView, at: IsoTime): void {
+  writes(entry)
   entry.ciPendingSince = entry.ciPendingSince ?? at
 }
 
 // A GitHub approval counts from patchSince, so the same patch on a new head keeps its time.
 export function claimChecked(
-  entry: PrEntry,
+  entry: EntryView,
   { patchId, at, outOfScope, workflowFiles }: { patchId: string | null; at: IsoTime; outOfScope: string[]; workflowFiles: string[] },
 ): void {
+  writes(entry)
+
   if (entry.patchSinceId !== patchId) {
     entry.patchSinceId = patchId
     entry.patchSince = at
@@ -595,7 +649,9 @@ export function claimChecked(
   entry.workflowFiles = workflowFiles
 }
 
-export function headMovedSamePatch(entry: PrEntry, { sha, patchId }: { sha: string; patchId: string | null }): void {
+export function headMovedSamePatch(entry: EntryView, { sha, patchId }: { sha: string; patchId: string | null }): void {
+  writes(entry)
+
   if (!entry.verified) {
     return
   }
@@ -609,23 +665,29 @@ export function headMovedSamePatch(entry: PrEntry, { sha, patchId }: { sha: stri
 }
 
 // The result of the external review of the claimed head, or the reason there is none.
-export function reviewRead(entry: PrEntry, review: Review): void {
+export function reviewRead(entry: EntryView, review: Review): void {
+  writes(entry)
   entry.review = review
 }
 
-export function criteriaFixed(entry: PrEntry, criteria: unknown[]): void {
+export function criteriaFixed(entry: EntryView, criteria: unknown[]): void {
+  writes(entry)
   entry.verifyCriteria = criteria
 }
 
 // An entry with no review has no candidate to fix.
-export function candidatesFixed(entry: PrEntry, candidates: Review['candidates']): void {
+export function candidatesFixed(entry: EntryView, candidates: Review['candidates']): void {
+  writes(entry)
+
   if (entry.review) {
     entry.review.candidates = candidates
   }
 }
 
 // No claim transition touches the memory, because it lives as long as the PR. A key sent again moves to the end.
-export function candidatesSent(entry: PrEntry, keys: string[]): void {
+export function candidatesSent(entry: EntryView, keys: string[]): void {
+  writes(entry)
+
   if (keys.length === 0) {
     return
   }
@@ -637,7 +699,9 @@ export function candidatesSent(entry: PrEntry, keys: string[]): void {
 }
 
 // A key refuted again replaces its earlier record and moves to the end, so the last 200 are the latest ones.
-export function candidatesRefuted(entry: PrEntry, refuted: ReviewMemory['refuted']): void {
+export function candidatesRefuted(entry: EntryView, refuted: ReviewMemory['refuted']): void {
+  writes(entry)
+
   if (refuted.length === 0) {
     return
   }
@@ -653,12 +717,14 @@ export function candidatesRefuted(entry: PrEntry, refuted: ReviewMemory['refuted
   entry.reviewMemory = { ...memory, refuted: [...latest.values()].slice(-MAX_REFUTED) }
 }
 
-export function verifyAgain(entry: PrEntry, at: IsoTime): void {
+export function verifyAgain(entry: EntryView, at: IsoTime): void {
+  writes(entry)
   place(entry, 'pre-verify', claimWait(entry.claimedSha), { since: at })
 }
 
 // The gate has not judged this verification yet (decision 37).
-export function toVerified(entry: PrEntry, { sha, at }: CommitStamp): void {
+export function toVerified(entry: EntryView, { sha, at }: CommitStamp): void {
+  writes(entry)
   entry.verified = { sha, patchId: entry.claimPatchId, at }
   entry.attempts.verify = 0
   entry.findings = null
@@ -679,7 +745,9 @@ function questionOf(blocked: Blocked): Question {
 
 // The question waits in `delegate.question` while the delegate works on it,
 // and so does the fix the PR owes.
-export function delegateStarted(entry: PrEntry, { run, at }: { run: string; at: IsoTime }): void {
+export function delegateStarted(entry: EntryView, { run, at }: { run: string; at: IsoTime }): void {
+  writes(entry)
+
   const asked = statusQuestion(entry.status)
   const question = asked?.kind ?? 'unknown'
   const status = { kind: 'running', code: 'delegate', question, run } as const
@@ -701,9 +769,11 @@ function delegatedKind(status: Status | null): QuestionKind {
 // The question goes back to the maintainer with what the delegate did about
 // it. A null outcome hands it back as it was: a note came, or the run is gone.
 export function delegateReturned(
-  entry: PrEntry,
+  entry: EntryView,
   { outcome, reason, at }: { outcome: 'escalated' | 'failed' | null; reason: string; at: IsoTime },
 ): void {
+  writes(entry)
+
   const asked = entry.delegate.question ?? { kind: delegatedKind(entry.status), text: '', evidence: '', run: null }
   const question = { ...asked, delegate: outcome ? { outcome, reason } : null }
 
@@ -750,10 +820,12 @@ function placeBlock(entry: PrEntry, blocked: Blocked, { since, fix, closedOn, ga
 // A block of the gate carries the verdict's code and reasons. A code
 // scanning block of the driver's has no run, an agent's has its run.
 export function toBlocked(
-  entry: PrEntry,
+  entry: EntryView,
   blocked: Blocked,
   { at, gate = null }: { at: IsoTime; gate?: Pick<StoredVerdict, 'code' | 'reasons'> | null },
 ): void {
+  writes(entry)
+
   const stage = openStage(entry)
 
   placeBlock(entry, blocked, {
@@ -766,7 +838,9 @@ export function toBlocked(
 
 // A needs-you status the close replaces is kept whole, so the reopen brings
 // back the same question, findings or error, and its time.
-export function toClosed(entry: PrEntry, { at, text }: { at: IsoTime; text: string }): void {
+export function toClosed(entry: EntryView, { at, text }: { at: IsoTime; text: string }): void {
+  writes(entry)
+
   const status = entry.status
 
   entry.closedFrom = status?.kind === 'needs-you' && status.code !== 'closed' ? status : null
@@ -776,7 +850,9 @@ export function toClosed(entry: PrEntry, { at, text }: { at: IsoTime; text: stri
 // What the close replaced comes back unchanged. With nothing kept, or a status
 // its stage does not have, the PR waits on its stage, and the next tick
 // computes the rest.
-export function toReopened(entry: PrEntry, at: IsoTime): void {
+export function toReopened(entry: EntryView, at: IsoTime): void {
+  writes(entry)
+
   const kept = entry.closedFrom ?? null
   const stage = openStage(entry)
 
@@ -791,18 +867,20 @@ export function toReopened(entry: PrEntry, at: IsoTime): void {
 }
 
 export function escalateExhausted(
-  entry: PrEntry,
+  entry: EntryView,
   { role, limit, at, run }: { role: BudgetRole; limit: number; at: IsoTime; run: string | null },
 ): void {
+  writes(entry)
   entry.escalationRun = run
   entry.lastError = `${role} attempts exhausted (${limit})`
   place(entry, ROLE_STAGES[role], { kind: 'needs-you', code: 'attempts-exhausted', role, limit }, { since: at, fix: entry.fix })
 }
 
 export function escalateDispute(
-  entry: PrEntry,
+  entry: EntryView,
   { note, text, at, run, findings }: { note: string; text: string; at: IsoTime; run: string | null; findings: string[] },
 ): void {
+  writes(entry)
   entry.escalationRun = run
   entry.verified = null
   entry.fixReason = 'verifier findings'
@@ -811,7 +889,8 @@ export function escalateDispute(
   place(entry, 'verify', { kind: 'needs-you', code: 'dispute', findings, text }, { since: at })
 }
 
-export function escalateErrors(entry: PrEntry, { at, run }: { at: IsoTime; run: string | null }): void {
+export function escalateErrors(entry: EntryView, { at, run }: { at: IsoTime; run: string | null }): void {
+  writes(entry)
   entry.escalationRun = run
 
   const status = { kind: 'needs-you', code: 'errors', error: entry.lastError ?? '', count: entry.tickErrors ?? 0 } as const
@@ -820,7 +899,9 @@ export function escalateErrors(entry: PrEntry, { at, run }: { at: IsoTime; run: 
 }
 
 // A dependency outside the run merges with no record, and adds no key.
-export function toMerged(entry: PrEntry, { mergeSha, pr, merged }: { mergeSha?: string; pr?: number; merged?: Merged } = {}): void {
+export function toMerged(entry: EntryView, { mergeSha, pr, merged }: { mergeSha?: string; pr?: number; merged?: Merged } = {}): void {
+  writes(entry)
+
   if (mergeSha !== undefined) {
     entry.mergeSha = mergeSha
   }
@@ -843,7 +924,9 @@ export function toMerged(entry: PrEntry, { mergeSha, pr, merged }: { mergeSha?: 
   entry.fix = null
 }
 
-export function mergeCommitRead(entry: PrEntry, sha: string): void {
+export function mergeCommitRead(entry: EntryView, sha: string): void {
+  writes(entry)
+
   if (entry.merged) {
     entry.merged.sha = sha
   }
@@ -855,7 +938,9 @@ export function mergeCommitRead(entry: PrEntry, sha: string): void {
 // onDone threw. An agent run ends as a stopped one does, so a fix run keeps
 // its fix, and `refund` gives back what a stop gives back. Commands a dead
 // driver ran are its own work, so they cost no attempt and are run again.
-export function recoverRun(entry: PrEntry, { refund, at }: { refund: boolean; at: IsoTime }): BudgetRole | null {
+export function recoverRun(entry: EntryView, { refund, at }: { refund: boolean; at: IsoTime }): BudgetRole | null {
+  writes(entry)
+
   const status = entry.status
 
   if (status?.kind !== 'running') {
@@ -970,14 +1055,17 @@ function storedRule(entry: PrEntry, at: IsoTime): { status: Unstamped<MergeStatu
 }
 
 // Moves the PR onto merge as the stored rule decides. mergeStatus writes the status of a PR that stays there.
-export function toMergeStatus(entry: PrEntry, at: IsoTime): void {
+export function toMergeStatus(entry: EntryView, at: IsoTime): void {
+  writes(entry)
+
   const { status, since } = storedRule(entry, at)
 
   place(entry, 'merge', status, { since })
 }
 
 // The counts that stop a PR, as rollout retry gives them back.
-export function resetBudgets(entry: PrEntry): void {
+export function resetBudgets(entry: EntryView): void {
+  writes(entry)
   entry.attempts = { implement: 0, fix: 0, verify: 0, brief: 0 }
   entry.refunds = 0
   entry.failStreak = 0
@@ -987,13 +1075,16 @@ export function resetBudgets(entry: PrEntry): void {
 }
 
 // One more attempt of a role whose attempts ran out, never more.
-export function freshAttempt(entry: PrEntry, role: BudgetRole, limit: number): void {
+export function freshAttempt(entry: EntryView, role: BudgetRole, limit: number): void {
+  writes(entry)
   entry.attempts[role] = Math.min(entry.attempts[role], limit - 1)
 }
 
 // On verify, the stage alone tells the next advance to verify again, so no
 // earlier mark of a parked report or a cut-off implement run stays.
-export function wake(entry: PrEntry, stage: RestingStage, at: IsoTime): void {
+export function wake(entry: EntryView, stage: RestingStage, at: IsoTime): void {
+  writes(entry)
+
   if (stage === 'verify') {
     entry.reportUnchecked = false
     entry.implementCutOff = false
@@ -1005,7 +1096,9 @@ export function wake(entry: PrEntry, stage: RestingStage, at: IsoTime): void {
 // What a stage waits for once nothing stops it. A PR with a GitHub PR or a
 // session and no fix owed resumes as a cut-off fix run would, so no fresh
 // implement run replaces that work.
-export function waitOnStage(entry: PrEntry, stage: OpenStage, at: IsoTime): void {
+export function waitOnStage(entry: EntryView, stage: OpenStage, at: IsoTime): void {
+  writes(entry)
+
   if (stage === 'merge') {
     toMergeStatus(entry, at)
   } else if (stage === 'pre-verify') {
@@ -1023,7 +1116,9 @@ export function waitOnStage(entry: PrEntry, stage: OpenStage, at: IsoTime): void
 
 // rollout retry on an obstacle: the maintainer removed its cause. The fix
 // carries the obstacle and any fix the PR owed, so a lost session still has both.
-export function retryFix(entry: PrEntry, at: IsoTime): void {
+export function retryFix(entry: EntryView, at: IsoTime): void {
+  writes(entry)
+
   const status = entry.status
   const question = status?.kind === 'needs-you' && status.code === 'obstacle' ? status.question : null
   const evidence = question?.evidence ? `Evidence: ${question.evidence}` : ''
@@ -1034,25 +1129,30 @@ export function retryFix(entry: PrEntry, at: IsoTime): void {
 
 // rollout retry on a refused merge. With no stored verdict, the stored rule
 // does not bring merge-refused back, and the gate judges the PR again.
-export function retryMerge(entry: PrEntry, at: IsoTime): void {
+export function retryMerge(entry: EntryView, at: IsoTime): void {
+  writes(entry)
   entry.gate = null
   place(entry, 'merge', GATE_PENDING, { since: at })
 }
 
 // A PR sent back to implement is no longer verified or approved.
-export function dropVerification(entry: PrEntry): void {
+export function dropVerification(entry: EntryView): void {
+  writes(entry)
   entry.verified = null
   entry.approved = null
 }
 
 // The merge delay counts from the approval.
-export function approveInbox(entry: PrEntry, approval: StoredApproval, { until, at }: { until: IsoTime; at: IsoTime }): void {
+export function approveInbox(entry: EntryView, approval: StoredApproval, { until, at }: { until: IsoTime; at: IsoTime }): void {
+  writes(entry)
   entry.approved = approval
   place(entry, 'merge', { kind: 'waiting', code: 'merge-delay', until }, { since: at })
 }
 
 // The driver may learn its login only after rollout approve. A login already recorded stays.
-export function approvalBy(entry: PrEntry, login: GitHubLogin): void {
+export function approvalBy(entry: EntryView, login: GitHubLogin): void {
+  writes(entry)
+
   if (!entry.approved || (entry.approved.by ?? null) !== null) {
     return
   }
@@ -1061,7 +1161,9 @@ export function approvalBy(entry: PrEntry, login: GitHubLogin): void {
 }
 
 // The approving review the driver submitted on GitHub. Its id ends any earlier failure.
-export function approvalReviewed(entry: PrEntry, review: number): void {
+export function approvalReviewed(entry: EntryView, review: number): void {
+  writes(entry)
+
   if (!entry.approved) {
     return
   }
@@ -1070,7 +1172,9 @@ export function approvalReviewed(entry: PrEntry, review: number): void {
 }
 
 // Why the approving review could not be submitted, or null once that no longer applies.
-export function approvalReviewError(entry: PrEntry, error: string | null): void {
+export function approvalReviewError(entry: EntryView, error: string | null): void {
+  writes(entry)
+
   if (!entry.approved) {
     return
   }
@@ -1078,29 +1182,34 @@ export function approvalReviewError(entry: PrEntry, error: string | null): void 
   entry.approved = { ...entry.approved, reviewError: error }
 }
 
-export function githubApprovalWithdrawn(entry: PrEntry): void {
+export function githubApprovalWithdrawn(entry: EntryView): void {
+  writes(entry)
   entry.approved = null
 }
 
 export function githubApprovalSeen(
-  entry: PrEntry,
+  entry: EntryView,
   { patchId, sha, at, by }: CommitStamp & { patchId: string | null; by: GitHubLogin | null },
 ): void {
+  writes(entry)
   entry.approved = { patchId, sha, at, by, channel: 'github' }
 }
 
-export function noteTaken(entry: PrEntry): void {
+export function noteTaken(entry: EntryView): void {
+  writes(entry)
   entry.pendingNote = null
 }
 
-export function feedbackWaits(entry: PrEntry, waiting: boolean): void {
+export function feedbackWaits(entry: EntryView, waiting: boolean): void {
+  writes(entry)
   entry.feedbackWaiting = waiting
 }
 
 export function feedbackTaken(
-  entry: PrEntry,
+  entry: EntryView,
   { seen, comments }: { seen: string[]; comments: { id: string; commentId?: number | string | null; body: string }[] },
 ): void {
+  writes(entry)
   entry.feedbackSeen = [...seen, ...comments.map((comment) => comment.id)]
   entry.feedbackInFix = [
     ...(entry.feedbackInFix ?? []),
@@ -1110,15 +1219,263 @@ export function feedbackTaken(
   entry.feedbackWaiting = false
 }
 
+// The fix answered every comment it carried. The last 50 answered comments are kept.
+export function feedbackAnswered(entry: EntryView, handled: HandledFeedback[]): void {
+  writes(entry)
+  entry.feedbackHandled = [...(entry.feedbackHandled ?? []), ...handled].slice(-50)
+  entry.feedbackInFix = []
+}
+
+// A note queued while another one waits joins it, so the next writing agent gets both.
+export function noteQueued(entry: EntryView, text: string): void {
+  writes(entry)
+  entry.pendingNote = [entry.pendingNote, text].filter(Boolean).join('\n\n')
+}
+
+export function noteRecorded(entry: EntryView, record: StoredNote): void {
+  writes(entry)
+  entry.noteHistory = [...(entry.noteHistory ?? []), record].slice(-NOTES_KEPT)
+}
+
+// Every note reaches an agent through the next brief, implement or fix run:
+// as pendingNote, the fix note or a brief answer. An agent at work never
+// reads one. Records from older ledgers have no `run` and stay that way.
+export function notesRead(entry: EntryView, run: string): void {
+  writes(entry)
+
+  for (const record of entry.noteHistory ?? []) {
+    if (record.run === null) {
+      record.run = run
+    }
+  }
+}
+
+// A note queued for a brief run reaches its writer as an answer to no question.
+export function noteToBrief(entry: EntryView): void {
+  writes(entry)
+
+  if (!entry.pendingNote) {
+    return
+  }
+
+  entry.briefAnswers = [...(entry.briefAnswers ?? []), { question: null, answer: entry.pendingNote }]
+  entry.pendingNote = null
+}
+
+// What the runs and the pre-verify commands record beside the status: attempts, the session and its cost,
+// reports, verdicts, findings, failures and the commands' results.
+
+export function attemptTaken(entry: EntryView, role: BudgetRole): void {
+  writes(entry)
+  entry.attempts[role] += 1
+}
+
+// A session that just started has cost nothing yet.
+export function sessionStarted(entry: EntryView, id: string): void {
+  writes(entry)
+  entry.sessionId = id
+  entry.sessionCostUsd = 0
+}
+
+// Claude Code no longer has the session, so the next run starts a new one.
+export function sessionLost(entry: EntryView): void {
+  writes(entry)
+  entry.sessionId = null
+  entry.sessionCostUsd = 0
+}
+
+export function sessionCostReported(entry: EntryView, cost: number): void {
+  writes(entry)
+  entry.sessionCostUsd = cost
+}
+
+export function runCost(entry: EntryView, cost: number): void {
+  writes(entry)
+  entry.costUsd = Number((entry.costUsd + cost).toFixed(4))
+}
+
+// Once a run went to the rollout's model, every later run of the PR does too.
+export function implementerModelChosen(entry: EntryView, raised: boolean): void {
+  writes(entry)
+  entry.modelRaised = entry.modelRaised || raised
+}
+
+// implementPrompt reads it to name the dependencies the brief did not see.
+export function briefDriftRead(entry: EntryView, drift: { id: string; sha: string }[]): void {
+  writes(entry)
+  entry.briefDrift = drift
+}
+
+export function reported(entry: EntryView, report: ReadyReport): void {
+  writes(entry)
+  entry.ready = report
+}
+
+export function runSucceeded(entry: EntryView): void {
+  writes(entry)
+  entry.failStreak = 0
+}
+
+// An agent run that ended with an error, or with none it could name.
+export function runErred(entry: EntryView, error: string | null): void {
+  writes(entry)
+  entry.lastError = error
+}
+
+// The end of a job threw, outside any tick.
+export function jobThrew(entry: EntryView, error: string): void {
+  writes(entry)
+  entry.lastError = error
+}
+
+// GitHub could not be read to check the READY report, which waits for a later tick.
+export function reportCheckFailed(entry: EntryView, error: string): void {
+  writes(entry)
+  entry.lastError = error
+}
+
+// The wait doubles with each failure in a row, up to 30 minutes.
+export function backedOff(entry: EntryView, at: IsoTime): void {
+  writes(entry)
+  entry.failStreak = (entry.failStreak ?? 0) + 1
+  entry.retryAfter = new Date(Date.parse(at) + Math.min(2 ** entry.failStreak, 30) * 60_000).toISOString()
+}
+
+export function recordVerdict(entry: EntryView, verdict: VerdictRecord): void {
+  writes(entry)
+  entry.verdict = verdict
+  entry.verdicts = [...(entry.verdicts ?? []), verdict].slice(-10)
+}
+
+// The fix note, the implementer's answers and the next verifier name a
+// finding by its id. Every FAIL numbers its own findings from F1.
+// `fromReview` lines up with `blocking`: the key of the external review's
+// finding a confirmed candidate came from, anything else for every other one.
+export function recordFindings(
+  entry: EntryView,
+  blocking: readonly string[],
+  at: IsoTime,
+  fromReview: readonly (string | null)[] = [],
+): void {
+  writes(entry)
+  entry.findings = {
+    at,
+    items: blocking.map((text, index) => {
+      const item = { id: `F${index + 1}`, text, answer: null }
+      const key = fromReview[index]
+
+      return typeof key === 'string' ? { ...item, fromReview: key } : item
+    }),
+  }
+}
+
+// Every READY report until the next verdict may answer, so one that answers
+// nothing keeps the earlier answers. A finding not disputed counts as fixed.
+export function recordAnswers(entry: EntryView, addressed: readonly { id: string; action: string; outcome?: string }[]): void {
+  writes(entry)
+
+  if (!entry.findings) {
+    return
+  }
+
+  for (const item of addressed) {
+    const finding = entry.findings.items.find((candidate) => candidate.id === item.id)
+
+    if (finding) {
+      finding.answer = { outcome: item.outcome === 'disputed' ? 'disputed' : 'fixed', action: item.action }
+    }
+  }
+}
+
+// The cleanup is owed before the first command runs. If the job is cut short,
+// the ledger alone tells the next advance that the worktree is the driver's to clean.
+export function commandsStarted(entry: EntryView, { sha, at }: CommitStamp): void {
+  writes(entry)
+  entry.preVerifyCleanup = sha
+  write(entry, 'pre-verify', { kind: 'running', code: 'commands', sha }, at)
+}
+
+export function commandsCleaned(entry: EntryView): void {
+  writes(entry)
+  entry.preVerifyCleanup = null
+}
+
+export function commandsRan(entry: EntryView, { sha, at, results }: CommitStamp & { results: CommandRecord[] }): void {
+  writes(entry)
+  entry.preVerify = { sha, at, results }
+}
+
+// What the delegate records beside its status.
+
+export function delegateRunStarted(entry: EntryView): void {
+  writes(entry)
+  entry.delegate.runs += 1
+}
+
+// A stopped delegate gives its run back.
+export function delegateRunRefunded(entry: EntryView): void {
+  writes(entry)
+  entry.delegate.runs = Math.max(0, entry.delegate.runs - 1)
+}
+
+// The hash of the question the delegate took last. It takes each question once.
+export function delegateAsked(entry: EntryView, question: string): void {
+  writes(entry)
+  entry.delegate.lastQuestion = question
+}
+
+// The last 20 answers are kept.
+export function delegateAnswered(entry: EntryView, answer: unknown): void {
+  writes(entry)
+  entry.delegate.answers = [...entry.delegate.answers, answer].slice(-20)
+}
+
+export function delegateLimitNotified(entry: EntryView): void {
+  writes(entry)
+  entry.delegate.limitNotified = true
+}
+
+// What a tick records of a PR: its errors and the labels GitHub took.
+
+// A PR counts one error per tick, and the last error of all is kept.
+export function tickFailed(entry: EntryView, { error, first }: { error: string; first: boolean }): void {
+  writes(entry)
+
+  if (first) {
+    entry.tickErrors = (entry.tickErrors ?? 0) + 1
+  }
+
+  entry.lastError = error
+}
+
+export function tickPassed(entry: EntryView): void {
+  writes(entry)
+  entry.tickErrors = 0
+}
+
+export function labelsWritten(entry: EntryView, labels: string[]): void {
+  writes(entry)
+  entry.stageLabels = labels
+  entry.stageLabelError = null
+}
+
+export function labelsFailed(entry: EntryView, error: string): void {
+  writes(entry)
+  entry.stageLabelError = error
+}
+
 // The status setters below write the stage and the status, never the fix.
 // gateVerdict, mergeStarted and githubRefusedMerge write `gate` too.
 
-export function setStatus<At extends OpenStage>(entry: PrEntry, stage: At, status: Unstamped<StatusAt<At>>, at: IsoTime): void {
+export function setStatus<At extends OpenStage>(entry: EntryView, stage: At, status: Unstamped<StatusAt<At>>, at: IsoTime): void {
+  writes(entry)
   write(entry, stage, status, at)
 }
 
 // The driver reserves a run's name after the run started.
-export function runName(entry: PrEntry, run: string): void {
+export function runName(entry: EntryView, run: string): void {
+  writes(entry)
+
   const status = entry.status
 
   if (status?.kind === 'running' && 'run' in status) {
@@ -1127,7 +1484,9 @@ export function runName(entry: PrEntry, run: string): void {
 }
 
 // The reviewer takes over only while the writer's run is still the PR's.
-export function reviewStarted(entry: PrEntry, { run, at }: { run: string; at: IsoTime }): void {
+export function reviewStarted(entry: EntryView, { run, at }: { run: string; at: IsoTime }): void {
+  writes(entry)
+
   if (entry.status?.kind === 'running' && entry.status.code === 'brief-write') {
     write(entry, 'brief', { kind: 'running', code: 'brief-review', run }, at)
   }
@@ -1136,20 +1495,24 @@ export function reviewStarted(entry: PrEntry, { run, at }: { run: string; at: Is
 // The pass holds for its head and its command lists, across a restart too.
 // The verifier then starts as a cut-off one would, once a slot is free and
 // the claim is read again.
-export function commandsPassed(entry: PrEntry, { sha, key, at }: CommitStamp & { key: string }): void {
+export function commandsPassed(entry: EntryView, { sha, key, at }: CommitStamp & { key: string }): void {
+  writes(entry)
   entry.commands = { sha, at, key }
   wake(entry, 'verify', at)
 }
 
 // Commands that neither passed nor sent the PR to a fix leave the claim waiting for a slot, to run again.
-export function commandsEnded(entry: PrEntry, at: IsoTime): void {
+export function commandsEnded(entry: EntryView, at: IsoTime): void {
+  writes(entry)
+
   if (entry.status?.kind === 'running' && entry.status.code === 'commands') {
     write(entry, 'pre-verify', SLOT, at)
   }
 }
 
 // The gate's verdict of this tick, live from its facts.
-export function gateVerdict(entry: PrEntry, verdict: StoredVerdict, facts: GateFacts, at: IsoTime): void {
+export function gateVerdict(entry: EntryView, verdict: StoredVerdict, facts: GateFacts, at: IsoTime): void {
+  writes(entry)
   entry.gate = verdict
 
   const status = verdictStatus(verdict, {
@@ -1166,7 +1529,9 @@ export function gateVerdict(entry: PrEntry, verdict: StoredVerdict, facts: GateF
   }
 }
 
-export function mergeStarted(entry: PrEntry, { sha, at }: CommitStamp): void {
+export function mergeStarted(entry: EntryView, { sha, at }: CommitStamp): void {
+  writes(entry)
+
   if (entry.gate) {
     entry.gate.action = 'merge'
   }
@@ -1174,38 +1539,47 @@ export function mergeStarted(entry: PrEntry, { sha, at }: CommitStamp): void {
   write(entry, 'merge', { kind: 'running', code: 'merge', sha }, at)
 }
 
-export function githubRefusedMerge(entry: PrEntry, { gate, error, at }: { gate: StoredVerdict; error: string; at: IsoTime }): void {
+export function githubRefusedMerge(entry: EntryView, { gate, error, at }: { gate: StoredVerdict; error: string; at: IsoTime }): void {
+  writes(entry)
   entry.gate = gate
   write(entry, 'merge', { kind: 'needs-you', code: 'merge-refused', error }, at)
 }
 
 // The stored rule of decision 37, for a PR on merge that no gate run decides.
-export function mergeStatus(entry: PrEntry, at: IsoTime): void {
+export function mergeStatus(entry: EntryView, at: IsoTime): void {
+  writes(entry)
+
   const { status, since } = storedRule(entry, at)
 
   write(entry, 'merge', status, since)
 }
 
 // A PR in back-off waits it out, on the stages that have one.
-export function backOffStatus(entry: PrEntry, at: IsoTime): void {
+export function backOffStatus(entry: EntryView, at: IsoTime): void {
+  writes(entry)
+
   if (entry.status?.kind === 'waiting' && restsOn(entry.stage)) {
     write(entry, entry.stage, resting(entry, at), at)
   }
 }
 
 // A hold turns a waiting status into held. A running or needs-you status stays as it is.
-export function heldStatus(entry: PrEntry, scope: WaitingDetails['held']['scope'], at: IsoTime): void {
+export function heldStatus(entry: EntryView, scope: WaitingDetails['held']['scope'], at: IsoTime): void {
+  writes(entry)
+
   if (entry.status?.kind === 'waiting') {
     write(entry, openStage(entry), { kind: 'waiting', code: 'held', scope }, at)
   }
 }
 
-export function holdPr(entry: PrEntry, hold: Hold): void {
+export function holdPr(entry: EntryView, hold: Hold): void {
+  writes(entry)
   entry.hold = hold
   heldStatus(entry, 'pr', hold.at)
 }
 
-export function releasePr(entry: PrEntry): void {
+export function releasePr(entry: EntryView): void {
+  writes(entry)
   entry.hold = null
 }
 
@@ -1215,7 +1589,9 @@ function parkedReport(entry: PrEntry): boolean {
 
 // A held status that no hold covers any more goes back to what its stage
 // waits for without a decision. The next step that decides writes the rest.
-export function unheld(entry: PrEntry, at: IsoTime): void {
+export function unheld(entry: EntryView, at: IsoTime): void {
+  writes(entry)
+
   if (entry.status?.kind !== 'waiting' || entry.status.code !== 'held') {
     return
   }
@@ -1229,12 +1605,15 @@ export function unheld(entry: PrEntry, at: IsoTime): void {
   }
 }
 
-export function traceWritten(entry: PrEntry, { comment, digest, at }: { comment: number; digest: string; at: IsoTime }): void {
+export function traceWritten(entry: EntryView, { comment, digest, at }: { comment: number; digest: string; at: IsoTime }): void {
+  writes(entry)
   entry.trace = { comment, digest, at, error: null }
 }
 
 // The record keeps the last write that went through, so the next write edits its comment.
-export function traceFailed(entry: PrEntry, error: string): void {
+export function traceFailed(entry: EntryView, error: string): void {
+  writes(entry)
+
   const last = entry.trace
 
   entry.trace = { comment: last?.comment ?? null, digest: last?.digest ?? null, at: last?.at ?? null, error }
@@ -1327,7 +1706,7 @@ const NEEDS_YOU_STATES: Record<NeedsYouCode, VersionTwoState> = {
 }
 
 // A cut-off fix run and an owed fix both wait on implement with a fix. Only the reason tells them apart.
-function implementWaiting(entry: PrEntry): VersionTwoState {
+function implementWaiting(entry: EntryView): VersionTwoState {
   if (entry.fix?.reason === 'no-report') {
     return 'interrupted'
   }
@@ -1335,7 +1714,7 @@ function implementWaiting(entry: PrEntry): VersionTwoState {
   return entry.fix ? 'needs_fix' : 'pending'
 }
 
-const WAITING_STATES: Record<OpenStage, (entry: PrEntry) => VersionTwoState> = {
+const WAITING_STATES: Record<OpenStage, (entry: EntryView) => VersionTwoState> = {
   brief: () => 'pending',
   implement: implementWaiting,
   // A parked READY report waits for GitHub, under a hold too.
@@ -1345,7 +1724,7 @@ const WAITING_STATES: Record<OpenStage, (entry: PrEntry) => VersionTwoState> = {
 }
 
 // The version 2 state of an entry, from its stage, status and fix.
-export function stateOf(entry: PrEntry): VersionTwoState {
+export function stateOf(entry: EntryView): VersionTwoState {
   const { stage, status } = entry
 
   if (stage === 'merged') {
