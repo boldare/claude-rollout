@@ -21,7 +21,7 @@ import type {
   Subset,
 } from '../state.ts'
 import * as transitions from '../transitions.ts'
-import type { EntryView, StoredNote } from '../transitions.ts'
+import type { EntryView } from '../transitions.ts'
 
 // The maintainer's commands from the inbox: approve, note, retry, hold and
 // release. retry, note and approve each follow one table keyed by the PR's
@@ -38,7 +38,8 @@ const WAITS_FOR_WORDS = ['brief-questions', 'decision', 'dispute'] as const sati
 
 type ScopedCommand = (typeof SCOPED_COMMANDS)[number]
 type Author = NoteRecord['by']
-type Answered = Pick<StoredNote, 'kind' | 'question'>
+// What a note answered: the kind and the text of the question, or null when nothing was asked.
+type Answered = NoteRecord['answers']
 type Refusal = Extract<CommandEffect, { applies: false }>
 type Applied = Extract<CommandEffect, { applies: true }>
 // The PR's stage and status when the event is written.
@@ -117,7 +118,7 @@ export type Effect = Refusal | (Omit<Applied, 'status'> & { status: DeepReadonly
 type InboxCommand = { cmd: ScopedCommand; all: true } | { cmd: ScopedCommand; id: string } | EffectCommand
 
 // How a note came in. A review comment on GitHub has the github channel, and
-// the comments it carries are kept in feedbackInFix, not in noteHistory.
+// the comments it carries are kept in feedback.inFix, not in notes.records.
 export interface NoteOptions {
   channel?: Channel
   record?: boolean
@@ -458,18 +459,18 @@ export function commandEffect(
     return refused
   }
 
-  const before = { verified: entry.verified, approved: entry.approved, pendingNote: entry.pendingNote }
+  const before = { verification: transitions.verificationOf(entry), approval: entry.approval, queued: entry.notes.queued }
 
   table.apply(entry, input, command)
   holdShows(entry, input)
 
   const drops: Drop[] = []
 
-  if (before.verified && !entry.verified) {
+  if (before.verification && !transitions.verificationOf(entry)) {
     drops.push('verification')
   }
 
-  if (before.approved && !entry.approved) {
+  if (before.approval && !entry.approval) {
     drops.push('approval')
   }
 
@@ -478,8 +479,8 @@ export function commandEffect(
     stage: entry.stage,
     status: entry.status,
     drops,
-    queued: entry.pendingNote !== before.pendingNote,
-    fix: entry.fix,
+    queued: entry.notes.queued !== before.queued,
+    fix: entry.stage === 'implement' ? entry.fix : null,
   }
 }
 
@@ -519,8 +520,13 @@ function retryRefusal(entry: EntryView, input: RowInput): Refusal | null {
 
 function retry(entry: EntryView, input: RowInput): void {
   const { id, say, at } = input
-  const status = entry.status as NonNullable<EntryView['status']>
+  const status = entry.status
   const stage = rowStage(entry, input)
+
+  // retryRefusal refuses a merged PR, which has no status.
+  if (!status) {
+    return
+  }
 
   transitions.resetBudgets(entry)
 
@@ -541,19 +547,17 @@ function noteRefusal(entry: EntryView): Refusal | null {
   return entry.stage === 'merged' || !entry.status ? refusal('already merged') : null
 }
 
-const NOTHING_ASKED: Answered = { kind: null, question: null }
-
 // A note on a closed PR answers the status the close replaced, which the reopen brings back.
-function answeredWhenClosed(kept: DeepReadonly<Status> | null | undefined): Answered {
+function answeredWhenClosed(kept: DeepReadonly<Status> | null): Answered {
   if (kept?.kind !== 'needs-you') {
-    return NOTHING_ASKED
+    return null
   }
 
   if (kept.code === 'decision' || kept.code === 'obstacle') {
     return { kind: kept.question.kind, question: kept.question.text }
   }
 
-  return kept.code === 'dispute' ? { kind: transitions.DISPUTE, question: kept.text } : NOTHING_ASKED
+  return kept.code === 'dispute' ? { kind: transitions.DISPUTE, question: kept.text } : null
 }
 
 // A block names what it asks by its question, or by the gate's reasons, or
@@ -574,14 +578,14 @@ function answeredBlock(entry: EntryView): Answered {
     return { kind: 'code-scanning', question: transitions.codeScanningQuestion(entry.pr) }
   }
 
-  return NOTHING_ASKED
+  return null
 }
 
 // What the note answers, for the prompts that list it. Finding ids change
 // on every FAIL, so a dispute is named by the escalation's text.
 function answered(entry: EntryView): Answered {
-  if (entry.status?.code === 'closed') {
-    return answeredWhenClosed(entry.closedFrom)
+  if (entry.status?.kind === 'needs-you' && entry.status.code === 'closed') {
+    return answeredWhenClosed(entry.status.from)
   }
 
   if (transitions.waitsOnBlock(entry)) {
@@ -592,7 +596,7 @@ function answered(entry: EntryView): Answered {
     return { kind: transitions.DISPUTE, question: entry.lastError }
   }
 
-  return NOTHING_ASKED
+  return null
 }
 
 function queued(entry: EntryView, { id, say }: RowInput, text: string): void {
@@ -634,10 +638,12 @@ function noteFix(entry: EntryView, input: RowInput, request: boolean, text: stri
 // The verifier's findings go to a fix run, and the note rules on the dispute.
 function ruling(entry: EntryView, input: RowInput, text: string): void {
   const { id, say, at, limits } = input
+  const status = entry.status
+  const findingsNote = status?.kind === 'needs-you' && status.code === 'dispute' ? status.note : ''
 
   transitions.freshAttempt(entry, 'fix', limits.fix)
   transitions.dropVerification(entry)
-  transitions.toFix(entry, 'verifier findings', entry.fixNote ?? '', { code: 'verifier-findings', at })
+  transitions.toFix(entry, 'verifier findings', findingsNote, { code: 'verifier-findings', at })
   say(id, 'needs-fix', { reason: 'verifier findings' })
   queued(entry, input, text)
 }
@@ -659,8 +665,10 @@ function noteOnImplement(
 ): void {
   const { limits, at } = input
 
+  const owesFix = entry.stage === 'implement' && entry.fix !== null
+
   if (status.kind === 'waiting') {
-    if (entry.fix) {
+    if (owesFix) {
       transitions.freshAttempt(entry, 'fix', limits.fix)
     }
 
@@ -672,7 +680,7 @@ function noteOnImplement(
       transitions.freshAttempt(entry, status.role, limits[status.role])
     }
 
-    if (entry.fix) {
+    if (owesFix) {
       transitions.freshAttempt(entry, 'fix', limits.fix)
       transitions.wake(entry, 'implement', at)
       queued(entry, input, text)
@@ -690,14 +698,17 @@ function note(entry: EntryView, input: RowInput, command: EffectCommand): void {
     transitions.delegateReturned(entry, { outcome: null, reason: '', at: input.at })
   }
 
-  const status = entry.status as NonNullable<EntryView['status']>
+  const status = entry.status
   const text = command.text ?? ''
   const request = asksForChange(entry)
 
-  if (input.record) {
-    const record = { at: input.at, by: input.by, ...answered(entry), text, run: null }
+  // noteRefusal refuses a merged PR, which has no status.
+  if (!status) {
+    return
+  }
 
-    transitions.noteRecorded(entry, record)
+  if (input.record) {
+    transitions.noteRecorded(entry, { at: input.at, by: input.by, channel: input.channel, text, answers: answered(entry), run: null })
   }
 
   if (status.code === 'brief-questions') {
@@ -747,7 +758,8 @@ function approvable(entry: EntryView): boolean {
 // the card, and must be posted after that verification finished.
 function approvalRefusal(entry: EntryView, input: RowInput, command: EffectCommand): Refusal | null {
   const policy = input.approveRefusal(entry)
-  const { verified, approved } = entry
+  const verified = transitions.verificationOf(entry)
+  const approved = entry.approval
 
   if (policy) {
     return refusal(policy)
@@ -782,7 +794,14 @@ function approvalRejected({ id, say }: RowInput, { reason }: Refusal): void {
 
 function approve(entry: EntryView, input: RowInput): void {
   const { id, say, at, mergeDelaySeconds, login } = input
-  const { sha, patchId } = entry.verified as NonNullable<EntryView['verified']>
+  const verification = transitions.verificationOf(entry)
+
+  // approvalRefusal refuses a PR with no verification.
+  if (!verification) {
+    return
+  }
+
+  const { sha, patchId } = verification
   const until = new Date(Date.parse(at) + mergeDelaySeconds * 1000).toISOString()
 
   transitions.approveInbox(entry, { patchId, sha, at, channel: 'inbox', by: login, review: null, reviewError: null }, { until, at })

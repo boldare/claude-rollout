@@ -86,9 +86,9 @@ test('onDone: a READY report GitHub could not read waits, and a later tick claim
   await driver.tick()
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'ci'])
-  assert.deepEqual([entry.reportUnchecked, entry.implementCutOff], [false, false])
+  assert.deepEqual([entry.reportUnchecked, entry.fix?.firstRun ?? false], [false, false])
   assert.equal(entry.pr, 12)
-  assert.equal(entry.claimedSha, NEW_HEAD)
+  assert.equal(entry.claim?.sha, NEW_HEAD)
   assert.equal(entry.attempts.fix, 0)
   assert.equal(driver.running.size, 0)
   assert.deepEqual(kindsSince(manifest, events.length), ['ready-claimed'])
@@ -106,8 +106,8 @@ test('onDone: a READY report whose PR answers 404 while the repository reads nam
   )
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.fixReason, 'report does not match GitHub')
-  assert.match(entry.fixNote, /^PR #12 could not be read \(GitHubError: GET repos\/example\/widgets\/pulls\/12: HTTP 404: Not Found\)/)
+  assert.equal(entry.fix?.text, 'report does not match GitHub')
+  assert.match(entry.fix?.note, /^PR #12 could not be read \(GitHubError: GET repos\/example\/widgets\/pulls\/12: HTTP 404: Not Found\)/)
   assert.deepEqual(eventsSince(manifest).at(-1), { id: 'A1', kind: 'needs-fix', reason: 'report does not match GitHub' })
   assert.deepEqual(kindsSince(manifest), ['implement-done', 'needs-fix'])
   assert.deepEqual(
@@ -176,8 +176,8 @@ test('advance: a parked READY report GitHub now contradicts goes to a fix run an
   await driver.tick()
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.fixReason, 'report does not match GitHub')
-  assert.deepEqual([entry.reportUnchecked, entry.implementCutOff], [false, false])
+  assert.equal(entry.fix?.text, 'report does not match GitHub')
+  assert.deepEqual([entry.reportUnchecked, entry.fix?.firstRun ?? false], [false, false])
   assert.deepEqual(kindsSince(manifest), ['needs-fix'])
 })
 
@@ -193,8 +193,8 @@ test('retry: a PR whose verification still holds stays verified, keeps its hold,
     const entry = driver.ledger.prs.A1
 
     assert.deepEqual(apply(manifest, driver, { cmd: 'retry', id: 'A1' }), [{ id: 'A1', kind: 'retry', stage, status, code }], state.state)
-    assert.deepEqual(entry.verified, samplePrs().A1.verified, state.state)
-    assert.deepEqual([entry.reportUnchecked, entry.implementCutOff], [false, false], state.state)
+    assert.deepEqual(entry.verification, { ...samplePrs().A1.verified, run: null }, state.state)
+    assert.deepEqual([entry.reportUnchecked, entry.fix?.firstRun ?? false], [false, false], state.state)
     assert.ok(entry.hold, state.state)
 
     await driver.tick()
@@ -216,7 +216,7 @@ test('retry: a verification for an older head stays on merge, and the next sync 
   ])
 
   assert.equal(entry.stage, 'merge')
-  assert.equal(entry.verified.sha, NEW_HEAD)
+  assert.equal(entry.verification.sha, NEW_HEAD)
 
   // GitHub's head carries another patch than the one verified.
   gate.facts = { patchId: 'patch-other' }
@@ -226,9 +226,9 @@ test('retry: a verification for an older head stays on merge, and the next sync 
 
   assert.ok(kindsSince(manifest, before).includes('head-moved-reverify'), kindsSince(manifest, before).join(', '))
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'held'])
-  assert.equal(entry.verified, null)
-  assert.equal(entry.ciPendingSince, null)
-  assert.equal(entry.claimedSha, SHA)
+  assert.equal(entry.verification ?? null, null)
+  assert.equal(entry.claim?.ciPendingSince, null)
+  assert.equal(entry.claim?.sha, SHA)
 })
 
 test('note: an answer to a gate block on a verified PR drops the verification', () => {
@@ -244,8 +244,8 @@ test('note: an answer to a gate block on a verified PR drops the verification', 
   ])
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'held'])
-  assert.equal(entry.fixNote, 'Mark it ready for review.')
-  assert.equal(entry.verified, null)
+  assert.equal(entry.fix?.note, 'Mark it ready for review.')
+  assert.equal(entry.verification ?? null, null)
 })
 
 test('retry: a parked READY report stays parked, and the next tick claims it with no agent', async () => {
@@ -263,9 +263,9 @@ test('retry: a parked READY report stays parked, and the next tick claims it wit
   await driver.tick()
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'ci'])
-  assert.deepEqual([entry.reportUnchecked, entry.implementCutOff], [false, false])
+  assert.deepEqual([entry.reportUnchecked, entry.fix?.firstRun ?? false], [false, false])
   assert.equal(entry.pr, 12)
-  assert.equal(entry.claimedSha, NEW_HEAD)
+  assert.equal(entry.claim?.sha, NEW_HEAD)
   assert.equal(entry.attempts.fix, 0)
   assert.equal(driver.running.size, 0)
   assert.deepEqual(kindsSince(manifest, before), ['ready-claimed'])
@@ -322,7 +322,7 @@ test('the PR: merged outside the driver', async () => {
     )
 
     assert.deepEqual(placeOf(entry), ['merged', null, null], head)
-    assert.equal(entry.mergeSha, MERGE_SHA, head)
+    assert.equal(entry.merged?.sha, MERGE_SHA, head)
     assert.deepEqual(cleaned, ['A1'], head)
     assert.deepEqual(notices, [], head)
   }
@@ -346,7 +346,12 @@ test('the PR: merged while an agent runs', async () => {
   driver.launch(pr, 'implement')
   await waitFor(() => agent.signals.length === 1, 'the implement run')
 
-  const budgets = { attempts: { ...entry.attempts }, refunds: entry.refunds, retryAfter: entry.retryAfter, failStreak: entry.failStreak }
+  const budgets = {
+    attempts: { ...entry.attempts },
+    refunds: entry.refunds,
+    retryAfter: entry.backoff.until,
+    failStreak: entry.backoff.failures,
+  }
 
   await driver.tick()
 
@@ -363,7 +368,7 @@ test('the PR: merged while an agent runs', async () => {
 
   assert.deepEqual(cleaned, ['A1'])
   assert.deepEqual(
-    { attempts: entry.attempts, refunds: entry.refunds, retryAfter: entry.retryAfter, failStreak: entry.failStreak },
+    { attempts: entry.attempts, refunds: entry.refunds, retryAfter: entry.backoff.until, failStreak: entry.backoff.failures },
     budgets,
   )
 })
@@ -389,7 +394,7 @@ test('the PR: closed without a merge', async () => {
 
   // A1 is held, so the gate's verdict on merge is held.
   assert.deepEqual(placeOf(entry), ['merge', 'waiting', 'held'])
-  assert.deepEqual(entry.verified, samplePrs().A1.verified)
+  assert.deepEqual(entry.verification, { ...samplePrs().A1.verified, run: null })
 })
 
 test('the PR: head moved after the verification, same patch', async () => {
@@ -400,9 +405,9 @@ test('the PR: head moved after the verification, same patch', async () => {
   await driver.tick()
 
   assert.deepEqual(placeOf(entry), ['merge', 'waiting', 'held'])
-  assert.deepEqual(entry.verified, { ...samplePrs().A1.verified, sha: NEW_HEAD })
-  assert.deepEqual(entry.approved, { ...samplePrs().A1.approved, sha: NEW_HEAD })
-  assert.equal(entry.claimedSha, NEW_HEAD)
+  assert.deepEqual(entry.verification, { ...samplePrs().A1.verified, sha: NEW_HEAD, run: null })
+  assert.deepEqual(entry.approval, { ...samplePrs().A1.approved, sha: NEW_HEAD, channel: null, by: null, review: null, reviewError: null })
+  assert.equal(entry.claim?.sha, NEW_HEAD)
   assert.deepEqual(
     eventsSince(manifest).filter((event) => event.kind.startsWith('head-moved')),
     [{ id: 'A1', kind: 'head-moved-same-patch', sha: NEW_HEAD.slice(0, 7) }],
@@ -428,9 +433,9 @@ test('the PR: head moved after the verification, another patch', async () => {
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'ci'])
   assert.deepEqual(entry.status.pending, ['test'])
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'ci'])
-  assert.equal(entry.verified, null)
-  assert.equal(entry.approved, null)
-  assert.equal(entry.claimedSha, NEW_HEAD)
+  assert.equal(entry.verification ?? null, null)
+  assert.equal(entry.approval, null)
+  assert.equal(entry.claim?.sha, NEW_HEAD)
   assert.deepEqual(
     eventsSince(manifest).filter((event) => event.kind === 'head-moved-reverify'),
     [{ id: 'A1', kind: 'head-moved-reverify', sha: NEW_HEAD.slice(0, 7), reason: 'new-patch' }],
@@ -441,14 +446,14 @@ test('the PR: head moved before the verification', async () => {
   const pending = { check_runs: [{ id: 1, name: 'test', status: 'in_progress', conclusion: null }] }
   const { manifest, driver, github, pr, entry } = claimDriver({})
 
-  entry.claimedAt = at(1)
+  entry.claim.at = at(1)
   github.answer([prRoute({ head: { sha: NEW_HEAD } }), runsRoute(NEW_HEAD, pending)])
   await driver.advance(pr)
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'ci'])
   assert.equal(entry.status.sha, NEW_HEAD)
-  assert.equal(entry.claimedSha, NEW_HEAD)
-  assert.notEqual(entry.claimedAt, at(1))
+  assert.equal(entry.claim?.sha, NEW_HEAD)
+  assert.notEqual(entry.claim?.at, at(1))
   assert.deepEqual(eventsSince(manifest), [{ id: 'A1', kind: 'claim-moved', claimed: SHA.slice(0, 7), head: NEW_HEAD.slice(0, 7) }])
 })
 
@@ -487,12 +492,25 @@ const DISPUTE_STATUS = {
   code: 'dispute',
   findings: ['F2'],
   text: 'the verifier still finds F2 open, which the implementer disputed',
+  run: null,
+  note: '',
   since: at(50),
 }
 
 // A1 on `stage` with `status`, as a driver of this version writes it, and its PR closed on GitHub.
 function closedLater(stage, status, fields = {}) {
-  const entry = { pr: 11, claimedSha: SHA, sessionId: 'session-1', hold: null, fix: null, ...fields, stage, status }
+  const claim = {
+    sha: SHA,
+    at: null,
+    ciPendingSince: null,
+    outOfScope: [],
+    workflowFiles: [],
+    criteria: null,
+    commands: null,
+    results: null,
+  }
+
+  const entry = { pr: 11, claim, session: { id: 'session-1', costUsd: 0 }, hold: null, ...fields, stage, status }
 
   return tickDriver({ A1: entry }, { rules: [FETCH], routes: [prRoute({ state: 'closed' })] })
 }
@@ -500,7 +518,7 @@ function closedLater(stage, status, fields = {}) {
 test('a PR closed on a question or a dispute and open again gets it back, with its time, and no command', async () => {
   const cases = [
     ['implement', DECISION_STATUS, {}],
-    ['verify', DISPUTE_STATUS, { lastError: DISPUTE_STATUS.text, fixReason: 'verifier findings', fixNote: '<findings>' }],
+    ['verify', { ...DISPUTE_STATUS, note: '<findings>' }, { lastError: DISPUTE_STATUS.text }],
   ]
 
   for (const [stage, status, fields] of cases) {
@@ -510,14 +528,14 @@ test('a PR closed on a question or a dispute and open again gets it back, with i
     await driver.tick()
 
     assert.deepEqual(placeOf(entry), [stage, 'needs-you', 'closed'], status.code)
-    assert.deepEqual(entry.closedFrom, status, status.code)
+    assert.deepEqual(entry.status.from, status, status.code)
 
     github.answer([prRoute()])
     await driver.tick()
 
     assert.deepEqual(entry.status, status, status.code)
     assert.equal(entry.stage, stage, status.code)
-    assert.equal(entry.closedFrom, null, status.code)
+    assert.notEqual(entry.status.code, 'closed', status.code)
     assert.ok(!kindsSince(manifest).some((kind) => ['retry', 'note-queued', 'needs-fix'].includes(kind)), status.code)
   }
 
@@ -551,25 +569,21 @@ test('a note sent while the PR was closed answers the status the reopen brings b
   const answered = await noteWhileClosed(closedLater('implement', DECISION_STATUS), note)
 
   assert.deepEqual(placeOf(answered), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([answered.fix.reason, answered.fixReason, answered.fixNote], ['maintainer-note', 'answer from the maintainer', note])
-  assert.equal(answered.pendingNote, null)
+  assert.deepEqual([answered.fix.reason, answered.fix.text, answered.fix.note], ['maintainer-note', 'answer from the maintainer', note])
+  assert.equal(answered.notes.queued, null)
   assert.deepEqual(
-    answered.noteHistory.map((record) => [record.kind, record.question, record.text]),
+    answered.notes.records.map((record) => [record.answers?.kind, record.answers?.question, record.text]),
     [['needs-decision', 'Keep the old flag?', note]],
   )
 
-  const disputed = closedLater('verify', DISPUTE_STATUS, {
-    escalation: 'disputed finding',
-    fixReason: 'verifier findings',
-    fixNote: '<findings>',
-  })
+  const disputed = closedLater('verify', { ...DISPUTE_STATUS, note: '<findings>' })
 
   const ruled = await noteWhileClosed(disputed, note)
 
   assert.deepEqual(placeOf(ruled), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([ruled.fix.reason, ruled.fix.note, ruled.pendingNote], ['verifier-findings', '<findings>', note])
+  assert.deepEqual([ruled.fix.reason, ruled.fix.note, ruled.notes.queued], ['verifier-findings', '<findings>', note])
   assert.deepEqual(
-    ruled.noteHistory.map((record) => [record.kind, record.question, record.text]),
+    ruled.notes.records.map((record) => [record.answers?.kind, record.answers?.question, record.text]),
     [['disputed finding', DISPUTE_STATUS.text, note]],
   )
 })
@@ -582,7 +596,7 @@ test('a PR closed from a waiting status is open again on the waiting status of i
   await driver.tick()
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'needs-you', 'closed'])
-  assert.equal(entry.closedFrom, null)
+  assert.equal(entry.status.from, null)
 
   github.answer([prRoute(), runsRoute(SHA, { check_runs: [{ id: 1, name: 'test', status: 'in_progress', conclusion: null }] })])
   await driver.tick()
@@ -619,7 +633,7 @@ test('checkClaim: a claimed PR merged or closed since sync is left to the next s
   assert.ok(github.requests().some((request) => request.path.endsWith('/check-runs')))
   assert.equal(gate.calls, 1)
   assert.deepEqual(placeOf(driver.ledger.prs.A1), ['pre-verify', 'waiting', 'ci'])
-  assert.equal(driver.ledger.prs.A1.claimPatchId, undefined)
+  assert.equal(driver.ledger.prs.A1.patch, null)
   assert.deepEqual(eventsSince(manifest), [gateCheckEvent('ci', 'pass', GREEN_EVIDENCE)])
 })
 
@@ -655,9 +669,9 @@ test('checkClaim: a note queued while a verifier ran goes to a fix run first, wi
     await driver.advance(manifest.all.find((item) => item.id === 'A1'))
 
     assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'], state.state)
-    assert.equal(entry.fixReason, 'answer from the maintainer')
-    assert.equal(entry.fixNote, '')
-    assert.equal(entry.pendingNote, note)
+    assert.equal(entry.fix?.text, 'answer from the maintainer')
+    assert.equal(entry.fix?.note, '')
+    assert.equal(entry.notes.queued, note)
     assert.deepEqual(kindsSince(manifest), ['needs-fix'])
     assert.deepEqual(calls, [])
     assert.deepEqual(tools.calls(), [])
@@ -703,13 +717,13 @@ test('checkClaim: a new code scanning alert on the head goes back to the impleme
   await driver.advance(pr)
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.fixReason, 'code scanning')
-  assert.ok(entry.fixNote.includes(`- ${ALERT_REASON}`))
-  assert.match(entry.fixNote, /Never silence the analyser/)
-  assert.match(entry.fixNote, /kind `code-scanning`/)
-  assert.match(entry.fixNote, /gh api repos\/example\/widgets\/code-scanning\/alerts\/<number>/)
-  assert.equal(entry.claimPatchId, undefined)
-  assert.equal(entry.patchSince, undefined)
+  assert.equal(entry.fix?.text, 'code scanning')
+  assert.ok(entry.fix?.note.includes(`- ${ALERT_REASON}`))
+  assert.match(entry.fix?.note, /Never silence the analyser/)
+  assert.match(entry.fix?.note, /kind `code-scanning`/)
+  assert.match(entry.fix?.note, /gh api repos\/example\/widgets\/code-scanning\/alerts\/<number>/)
+  assert.equal(entry.patch, null)
+  assert.equal(entry.patch?.since, undefined)
   assert.deepEqual(eventsSince(manifest), [
     gateCheckEvent('ci', 'pass', GREEN_EVIDENCE),
     gateCheckEvent('policy', 'pass', 'no violations'),
@@ -728,7 +742,7 @@ test('checkClaim: with action block, a new alert blocks the PR for the maintaine
   assert.deepEqual(placeOf(entry), ['pre-verify', 'needs-you', 'code-scanning-alerts'])
   assert.deepEqual(entry.status.alerts, [ALERT_REASON])
 
-  assert.equal(entry.claimPatchId, undefined)
+  assert.equal(entry.patch, null)
   assert.deepEqual(eventsSince(manifest), [
     gateCheckEvent('ci', 'pass', GREEN_EVIDENCE),
     gateCheckEvent('policy', 'pass', 'no violations'),
@@ -772,7 +786,7 @@ test('checkClaim: a code scanning block is read again on the next tick, logs and
   // No slot under concurrency 0: the claim goes on as any claim.
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'])
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'])
-  assert.equal(entry.claimPatchId, samplePrs().A1.verified.patchId)
+  assert.equal(entry.patch?.id, samplePrs().A1.verified.patchId)
   assert.deepEqual(eventsSince(manifest).at(-1), gateCheckEvent('code-scanning', 'pass', 'no new alerts at or above medium'))
 })
 
@@ -783,7 +797,7 @@ test('checkClaim: an alert from an older commit waits for the analysis of the he
   await driver.advance(pr)
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'code-scanning-pending'])
-  assert.equal(entry.claimPatchId, undefined)
+  assert.equal(entry.patch, null)
   assert.deepEqual(eventsSince(manifest), [
     gateCheckEvent('ci', 'pass', GREEN_EVIDENCE),
     gateCheckEvent('policy', 'pass', 'no violations'),
@@ -806,7 +820,7 @@ test('checkClaim: a repo without code scanning logs it once and goes on', async 
   await driver.advance(pr)
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'])
-  assert.equal(entry.claimPatchId, samplePrs().A1.verified.patchId)
+  assert.equal(entry.patch?.id, samplePrs().A1.verified.patchId)
   assert.deepEqual(eventsSince(manifest), [
     gateCheckEvent('ci', 'pass', GREEN_EVIDENCE),
     gateCheckEvent('policy', 'pass', 'no violations'),
@@ -825,7 +839,7 @@ test('checkClaim: no new alert, or one below the threshold, goes on to verificat
     await driver.advance(pr)
 
     assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'], JSON.stringify(alerts))
-    assert.equal(entry.claimPatchId, samplePrs().A1.verified.patchId, JSON.stringify(alerts))
+    assert.equal(entry.patch?.id, samplePrs().A1.verified.patchId, JSON.stringify(alerts))
     assert.deepEqual(kindsSince(manifest), ['gate-check', 'gate-check', 'gate-check'], JSON.stringify(alerts))
   }
 })
@@ -840,10 +854,10 @@ test('after READY: files outside the scope, not listed in the report', async () 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
   assert.equal(entry.fix.reason, 'scope')
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.fixReason, 'out of scope')
-  assert.ok(entry.fixNote.includes('- README.md'))
-  assert.match(entry.fixNote, /list the file in `deviations` of your next READY report/)
-  assert.deepEqual(entry.outOfScope, ['README.md'])
+  assert.equal(entry.fix?.text, 'out of scope')
+  assert.ok(entry.fix?.note.includes('- README.md'))
+  assert.match(entry.fix?.note, /list the file in `deviations` of your next READY report/)
+  assert.deepEqual(entry.claim?.outOfScope, ['README.md'])
   assert.deepEqual(agentCalls, [])
   assert.deepEqual(eventsSince(manifest), [
     gateCheckEvent('ci', 'pass', GREEN_EVIDENCE),
@@ -899,7 +913,7 @@ test('checkClaim: without gates, an undeclared file out of scope still goes on t
   await driver.advance(pr)
 
   assert.deepEqual(placeOf(entry), ['verify', 'running', 'verify'])
-  assert.deepEqual(entry.outOfScope, ['README.md'])
+  assert.deepEqual(entry.claim?.outOfScope, ['README.md'])
   assert.deepEqual(agentCalls, [{ id: 'A1', role: 'verify' }])
   assert.deepEqual(eventsSince(manifest).slice(0, 3), [
     gateCheckEvent('ci', 'pass', GREEN_EVIDENCE),
@@ -968,7 +982,7 @@ test('after READY: CI runs on the head', async () => {
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'ci'])
   assert.deepEqual([entry.status.sha, entry.status.missing, entry.status.pending], [SHA, [], ['test']])
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'ci'])
-  assert.ok(entry.ciPendingSince)
+  assert.ok(entry.claim?.ciPendingSince)
   assert.deepEqual(eventsSince(manifest), [])
 })
 
@@ -976,7 +990,7 @@ test('after READY: CI does not settle within ciStallMinutes', async () => {
   const { manifest, driver, github, pr, entry } = claimDriver({})
   const running = { check_runs: [{ id: 1, name: 'test', status: 'in_progress', conclusion: null }] }
 
-  entry.ciPendingSince = new Date(Date.now() - 60 * 60_000).toISOString()
+  entry.claim.ciPendingSince = new Date(Date.now() - 60 * 60_000).toISOString()
   github.answer([prRoute(), runsRoute(SHA, running)])
 
   await driver.advance(pr)
@@ -997,8 +1011,8 @@ test('after READY: the PR breaks a rollout rule', async () => {
   await driver.advance(pr)
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fixReason], ['policy', 'rollout policy'])
-  assert.match(entry.fixNote, /^The PR breaks rollout rules:\n- touches \.github\/workflows\/ci\.yml/)
+  assert.deepEqual([entry.fix.reason, entry.fix?.text], ['policy', 'rollout policy'])
+  assert.match(entry.fix?.note, /^The PR breaks rollout rules:\n- touches \.github\/workflows\/ci\.yml/)
   assert.deepEqual(kindsSince(manifest), ['gate-check', 'gate-check', 'needs-fix'])
 })
 
@@ -1028,8 +1042,8 @@ test('after READY: the worktree cannot be set to the head', async () => {
   await driver.advance(pr)
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fixReason], ['worktree', 'worktree not at the PR head'])
-  assert.match(entry.fixNote, /^worktree has uncommitted changes/)
+  assert.deepEqual([entry.fix.reason, entry.fix?.text], ['worktree', 'worktree not at the PR head'])
+  assert.match(entry.fix?.note, /^worktree has uncommitted changes/)
   assert.deepEqual(agentCalls, [])
   assert.equal(kindsSince(manifest).at(-1), 'needs-fix')
 })
@@ -1041,7 +1055,7 @@ test('after READY: no free slot', async () => {
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'])
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'])
-  assert.equal(entry.claimPatchId, samplePrs().A1.verified.patchId)
+  assert.equal(entry.patch?.id, samplePrs().A1.verified.patchId)
   assert.deepEqual(kindsSince(manifest), ['gate-check', 'gate-check', 'gate-check'])
 })
 
@@ -1053,7 +1067,7 @@ test('checkClaim: a pass is logged once per claim, and again for a new claim', a
     gateCheckEvent('code-scanning', 'pass', 'no new alerts at or above medium', sha),
   ]
 
-  entry.claimedAt = at(1)
+  entry.claim.at = at(1)
 
   await driver.advance(pr)
   await driver.advance(pr)
@@ -1062,15 +1076,15 @@ test('checkClaim: a pass is logged once per claim, and again for a new claim', a
   assert.deepEqual(eventsSince(manifest), passes(SHA))
 
   let before = readEvents(manifest).length
-  entry.claimedAt = at(2)
+  entry.claim.at = at(2)
 
   await driver.advance(pr)
 
   assert.deepEqual(eventsSince(manifest, before), passes(SHA))
 
   before = readEvents(manifest).length
-  entry.claimedSha = REBASED
-  entry.claimedAt = at(3)
+  entry.claim.sha = REBASED
+  entry.claim.at = at(3)
   gate.pr = { headRefOid: REBASED }
   github.answer([prRoute({ head: { sha: REBASED } }), runsRoute(REBASED)])
 
@@ -1088,18 +1102,18 @@ test('checkClaim: a pass is logged once per claim, and again for a new claim', a
 test('checkClaim: a new head under the same claim logs its passes again', async () => {
   const { manifest, driver, github, gate, pr, entry } = claimDriver({})
 
-  entry.claimedAt = at(1)
+  entry.claim.at = at(1)
 
   await driver.advance(pr)
 
   const before = readEvents(manifest).length
-  entry.claimedSha = REBASED
+  entry.claim.sha = REBASED
   gate.pr = { headRefOid: REBASED }
   github.answer([prRoute({ head: { sha: REBASED } }), runsRoute(REBASED)])
 
   await driver.advance(pr)
 
-  assert.equal(entry.claimedAt, at(1))
+  assert.equal(entry.claim?.at, at(1))
   assert.deepEqual(eventsSince(manifest, before), [
     gateCheckEvent('ci', 'pass', GREEN_EVIDENCE, REBASED),
     gateCheckEvent('policy', 'pass', 'no violations', REBASED),
@@ -1117,12 +1131,12 @@ test('checkClaim: the scope gate failing again on the same SHA after a new READY
     { id: 'A1', kind: 'needs-fix', reason: 'out of scope' },
   ]
 
-  entry.claimedAt = at(1)
+  entry.claim.at = at(1)
 
   await driver.advance(pr)
 
   verifyAgain(entry, at(2))
-  entry.claimedAt = at(2)
+  entry.claim.at = at(2)
 
   await driver.advance(pr)
 
@@ -1136,7 +1150,7 @@ test('checkClaim: a claim read again after a fail, with no new READY, logs each 
   const otherReason = ALERT_REASON.replace('357', '360')
 
   manifest.repo.codeScanning = { action: 'block', minSeverity: 'medium' }
-  entry.claimedAt = at(1)
+  entry.claim.at = at(1)
 
   await driver.advance(pr)
   await driver.advance(pr)
@@ -1146,7 +1160,7 @@ test('checkClaim: a claim read again after a fail, with no new READY, logs each 
   await driver.advance(pr)
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'needs-you', 'code-scanning-alerts'])
-  assert.equal(entry.claimedAt, at(1))
+  assert.equal(entry.claim?.at, at(1))
   assert.deepEqual(eventsSince(manifest), [
     gateCheckEvent('ci', 'pass', GREEN_EVIDENCE),
     gateCheckEvent('policy', 'pass', 'no violations'),
@@ -1255,7 +1269,7 @@ async function assertSkips(setup, reason, run = 2) {
 
   assert.deepEqual(placeOf(entry), ['verify', 'running', 'verify'], reason)
   assert.deepEqual(agentCalls, [{ id: 'A1', role: 'verify' }], reason)
-  assert.equal(entry.fix, null, reason)
+  assert.equal(entry.fix ?? null, null, reason)
   assert.deepEqual(
     { ...entry.review, at: null },
     { sha: SHA, at: null, run, reusedFrom: null, skipped: reason, findings: [], fixed: [], leftOut: 0, candidates: [] },
@@ -1266,19 +1280,19 @@ async function assertSkips(setup, reason, run = 2) {
 test('checkClaim: with no review run, a claim younger than 2 minutes waits, and an older one skips the review and starts the verifier', async () => {
   const { manifest, driver, github, pr, entry, agentCalls } = reviewDriver([TESTED])
 
-  entry.claimedAt = minutesAgo(1)
+  entry.claim.at = minutesAgo(1)
   await driver.advance(pr)
   await driver.advance(pr)
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'external-review'])
   assert.equal(entry.status.sha, SHA)
-  assert.equal(entry.review, undefined)
+  assert.equal(entry.review, null)
   assert.deepEqual(agentCalls, [])
   assert.deepEqual(eventsSince(manifest), PASSES)
 
   const before = readEvents(manifest).length
 
-  entry.claimedAt = minutesAgo(3)
+  entry.claim.at = minutesAgo(3)
   await driver.advance(pr)
 
   const later = eventsSince(manifest, before)
@@ -1297,7 +1311,7 @@ test('checkClaim: with no review run, a claim younger than 2 minutes waits, and 
 test('checkClaim: with no review run and no claimedAt, the review is a skip at once', async () => {
   const setup = reviewDriver([TESTED])
 
-  assert.equal(setup.entry.claimedAt, null)
+  assert.equal(setup.entry.claim?.at, null)
   await assertSkips(setup, 'no review run on the head', null)
 })
 
@@ -1310,13 +1324,13 @@ test('checkClaim: a review run in progress within ciStallMinutes waits on the he
   for (const [name, run, claimedAt] of cases) {
     const { manifest, driver, github, pr, entry, agentCalls } = reviewDriver([TESTED, run])
 
-    entry.claimedAt = claimedAt
+    entry.claim.at = claimedAt
     await driver.advance(pr)
     await driver.advance(pr)
 
     assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'external-review'], name)
     assert.equal(entry.status.sha, SHA, name)
-    assert.equal(entry.review, undefined, name)
+    assert.equal(entry.review, null, name)
     assert.deepEqual(agentCalls, [], name)
     assert.deepEqual(eventsSince(manifest), PASSES, name)
     assert.deepEqual(artifactRequests(github), [], name)
@@ -1331,7 +1345,7 @@ test('checkClaim: a review run in progress for longer than ciStallMinutes is a s
 
   const unstarted = reviewDriver([TESTED, reviewRun('queued', null, { started: null })])
 
-  unstarted.entry.claimedAt = minutesAgo(30)
+  unstarted.entry.claim.at = minutesAgo(30)
   await assertSkips(unstarted, 'the review has run for more than 20 minutes')
 })
 
@@ -1374,7 +1388,7 @@ test('checkClaim: a review run still running behind a newer skipped one waits, w
   await driver.advance(pr)
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'external-review'])
-  assert.equal(entry.review, undefined)
+  assert.equal(entry.review, null)
   assert.deepEqual(agentCalls, [])
   assert.deepEqual(eventsSince(manifest), PASSES)
   assert.deepEqual(artifactRequests(github), [])
@@ -1383,7 +1397,7 @@ test('checkClaim: a review run still running behind a newer skipped one waits, w
 test('checkClaim: review runs that all ended as skipped are a skip at once, even on a young claim', async () => {
   const setup = reviewDriver([TESTED, reviewRun('completed', 'skipped'), reviewRun('completed', 'skipped', { id: 3 })])
 
-  setup.entry.claimedAt = minutesAgo(1)
+  setup.entry.claim.at = minutesAgo(1)
   await assertSkips(setup, 'the review run ended as skipped', 3)
   assert.deepEqual(artifactRequests(setup.github), [])
 })
@@ -1461,7 +1475,7 @@ test('checkClaim: a review read for the head logs its counts, is stored, and a c
 
     await moved.driver.advance(moved.pr)
 
-    assert.equal(moved.entry.claimedSha, NEW_HEAD, where)
+    assert.equal(moved.entry.claim?.sha, NEW_HEAD, where)
     assert.equal(moved.entry.review, null, where)
     assert.deepEqual(placeOf(moved.entry), ['pre-verify', 'waiting', 'ci'], where)
     assert.deepEqual(kindsSince(moved.manifest), kinds, where)
@@ -1528,7 +1542,7 @@ test('checkClaim: an outage while reading the review is an error of the PR, neve
 
   await assert.rejects(driver.advance(pr), /HTTP 500: Server Error/)
 
-  assert.equal(entry.review, undefined)
+  assert.equal(entry.review, null)
   assert.deepEqual(agentCalls, [])
   assert.deepEqual(eventsSince(manifest), PASSES)
 })
@@ -1769,11 +1783,11 @@ test('checkClaim: a blob read that fails at launch throws, and the entry keeps i
   })
 
   entry.reviewMemory = refutedMedium()
-  entry.verifyCriteria = null
+  entry.claim.criteria = null
 
   await assert.rejects(driver.advance(pr), /^Error: cannot read a blob at a1a1a1a\w+: fatal: unable to read tree$/)
 
-  assert.equal(entry.verifyCriteria, null)
+  assert.equal(entry.claim?.criteria, null)
   assert.deepEqual(entry.review.candidates, [])
   assert.deepEqual(agentCalls, [])
 })
@@ -1807,11 +1821,11 @@ test('mergeCandidate: a new code scanning alert drops the verification and goes 
 
   assert.equal(await driver.mergeCandidate(manifest.prs.find((item) => item.id === 'A1')), false)
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.fixReason, 'code scanning')
-  assert.equal(entry.verified, null)
-  assert.ok(entry.fixNote.includes(`- ${ALERT_REASON}`))
-  assert.match(entry.fixNote, /Never silence the analyser/)
-  assert.match(entry.fixNote, /kind `code-scanning`/)
+  assert.equal(entry.fix?.text, 'code scanning')
+  assert.equal(entry.verification ?? null, null)
+  assert.ok(entry.fix?.note.includes(`- ${ALERT_REASON}`))
+  assert.match(entry.fix?.note, /Never silence the analyser/)
+  assert.match(entry.fix?.note, /kind `code-scanning`/)
   assert.deepEqual(eventsSince(manifest), [
     { id: 'A1', kind: 'gate-fix', code: 'code-scanning', reasons: [ALERT_REASON] },
     { id: 'A1', kind: 'needs-fix', reason: 'code scanning' },
@@ -1828,7 +1842,7 @@ test('mergeCandidate: with action block, a new code scanning alert blocks and ke
   assert.deepEqual(placeOf(entry), ['merge', 'needs-you', 'code-scanning-alerts'])
   assert.deepEqual(placeOf(entry), ['merge', 'needs-you', 'code-scanning-alerts'])
   assert.deepEqual(entry.status.alerts, [ALERT_REASON])
-  assert.deepEqual(entry.verified, samplePrs().A1.verified)
+  assert.deepEqual(entry.verification, { ...samplePrs().A1.verified, run: null })
   assert.deepEqual(eventsSince(manifest), [
     { id: 'A1', kind: 'gate-block', code: 'code-scanning', reasons: [ALERT_REASON] },
     { id: 'A1', kind: 'blocked', reason: 'code-scanning' },
@@ -1879,7 +1893,7 @@ test('claimReport: answers from one READY report survive a later one with none, 
   await driver.onDone(pr, 'fix', readyReport(ciFixed), { run: 'A1-04-fix' })
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'ci'])
-  assert.equal(entry.claimedSha, ciFixed)
+  assert.equal(entry.claim?.sha, ciFixed)
   assert.deepEqual(entry.findings, FIRST_ROUND)
 
   const prompt = verifyPrompt(manifest, pr, entry, ciFixed)
@@ -1939,7 +1953,7 @@ test('onDone: a run that ends mid-tick, after sync read its PR at the old head, 
 
   assert.ok(ended)
   assert.ok(!kindsSince(manifest).includes('claim-moved'), kindsSince(manifest).join(', '))
-  assert.equal(driver.ledger.prs.A1.claimedSha, NEW_HEAD)
+  assert.equal(driver.ledger.prs.A1.claim?.sha, NEW_HEAD)
   assert.equal(github.requests().filter((request) => request.path === prPath).length, 3)
 })
 
@@ -1969,7 +1983,7 @@ test('claimReport: a finding id in addressed never reaches GitHub, and the revie
 
   assert.deepEqual(entry.findings.items[0].answer, { outcome: 'fixed', action: ANSWERS[0].action })
   assert.deepEqual(
-    entry.feedbackHandled.map((item) => [item.id, item.action]),
+    entry.feedback.handled.map((item) => [item.id, item.action]),
     [['inline-5', 'Renamed it to parseTicket.']],
   )
 })
@@ -2009,14 +2023,14 @@ test('implementer run: ready, the report matches GitHub', async () => {
   const { entry } = await implementerEnds(IMPLEMENTING, 'implement', READY, [PR_12_ROUTE])
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'ci'])
-  assert.deepEqual([entry.pr, entry.claimedSha, entry.status.sha], [12, NEW_HEAD, NEW_HEAD])
+  assert.deepEqual([entry.pr, entry.claim?.sha, entry.status.sha], [12, NEW_HEAD, NEW_HEAD])
 })
 
 test('implementer run: ready, a note waits in the queue', async () => {
   const { entry } = await implementerEnds({ ...IMPLEMENTING, pendingNote: 'Keep the old flag.' }, 'implement', READY, [PR_12_ROUTE])
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fixReason], ['maintainer-note', 'answer from the maintainer'])
+  assert.deepEqual([entry.fix.reason, entry.fix?.text], ['maintainer-note', 'answer from the maintainer'])
 })
 
 test('implementer run: ready, report-mismatch', async () => {
@@ -2031,7 +2045,7 @@ test('implementer run: ready, github-unavailable', async () => {
   const { entry } = await implementerEnds(IMPLEMENTING, 'implement', READY, [{ path: PR_12, status: 502 }])
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'github'])
-  assert.deepEqual([entry.reportUnchecked, entry.ready], [true, READY.output])
+  assert.deepEqual([entry.reportUnchecked, entry.report], [true, READY.output])
 })
 
 test('implementer run: blocked: needs-decision, brief-contradiction or no kind', async () => {
@@ -2060,13 +2074,13 @@ test('implementer run: failed', async () => {
 
   for (const entry of [implementing, fixing]) {
     assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'backoff'])
-    assert.equal(entry.status.until, entry.retryAfter)
+    assert.equal(entry.status.until, entry.backoff.until)
   }
 
   assert.equal(implementing.fix.reason, 'no-report')
-  assert.deepEqual([fixing.reportUnchecked, fixing.implementCutOff], [false, false])
+  assert.deepEqual([fixing.reportUnchecked, fixing.fix.firstRun], [false, false])
   assert.deepEqual(
-    [fixing.fix.reason, fixing.fix.note, fixing.fixReason, fixing.fixNote],
+    [fixing.fix.reason, fixing.fix.note, fixing.fix.text, fixing.fix.note],
     ['verifier-findings', FINDINGS, 'verifier findings', FINDINGS],
   )
 })
@@ -2081,9 +2095,13 @@ async function afterCutOff(sessionMissing) {
 
   await setup.driver.onDone(setup.pr, 'implement', failure, { run: 'A1-01-implement' })
 
-  const cutOff = { fix: setup.entry.fix.reason, implementCutOff: setup.entry.implementCutOff, sessionId: setup.entry.sessionId }
+  const cutOff = {
+    fix: setup.entry.fix.reason,
+    implementCutOff: setup.entry.fix?.firstRun ?? false,
+    sessionId: setup.entry.session?.id ?? null,
+  }
 
-  setup.entry.retryAfter = null
+  setup.entry.backoff.until = null
   await setup.driver.advance(setup.pr)
   await waitFor(() => setup.calls.length === 1, 'the next run')
 
@@ -2108,9 +2126,9 @@ test('implementer run: failed with stopped', async () => {
   const { entry } = await implementerEnds(FIXING, 'fix', stopped)
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.attempts.fix, entry.refunds, entry.retryAfter], [0, 1, null])
+  assert.deepEqual([entry.attempts.fix, entry.refunds, entry.backoff.until], [0, 1, null])
   assert.deepEqual(
-    [entry.fix.reason, entry.fix.note, entry.fixReason, entry.fixNote],
+    [entry.fix.reason, entry.fix.note, entry.fix?.text, entry.fix?.note],
     ['verifier-findings', FINDINGS, 'verifier findings', FINDINGS],
   )
 })

@@ -1,6 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { doneDetail } from '../lib/driver.mjs'
@@ -25,11 +36,14 @@ import {
   withDefaults,
 } from '../lib/ledger.mjs'
 import { loadManifest } from '../lib/manifest.mjs'
-import { MIGRATIONS, stateOf, versionTwoPr } from '../lib/migrations.ts'
+import { fromVersionThree, migrated as migratedLedger, MIGRATIONS, stateOf, versionTwoPr } from '../lib/migrations.ts'
 import { runRecords, runsFromEvents, runsFromLedger } from '../lib/runs.mjs'
 import { recordAnswers, recordFindings } from '../lib/transitions.ts'
 import { liveness, prDetail, readEvents } from '../lib/view.mjs'
 import { at, makeRollout } from './fixtures.mjs'
+import { migrationCases } from './migration-ledgers.mjs'
+import { BASE, checkShape, OWN } from './version-four-shape.mjs'
+import { versionThreeRollout } from './version-three-ledgers.mjs'
 
 function scratch() {
   return { dir: mkdtempSync(join(tmpdir(), 'rollout-')) }
@@ -75,28 +89,81 @@ test('reserveRunName throws when it cannot create the log', () => {
   assert.throws(() => reserveRunName(unusable(), 'A1-01-implement'), /ENOTDIR|EEXIST/)
 })
 
-test('freshPr has no hold, verdict history, handled feedback, findings or verify criteria', () => {
+test('freshPr has no hold, verdict history, handled feedback, findings or claim', () => {
   assert.equal(freshPr().hold, null)
   assert.deepEqual(freshPr().verdicts, [])
-  assert.deepEqual(freshPr().feedbackHandled, [])
+  assert.deepEqual(freshPr().feedback.handled, [])
   assert.equal(freshPr().findings, null)
-  assert.equal(freshPr().verifyCriteria, null)
+  assert.equal(freshPr().claim, null)
 })
 
-test('freshPr has no pass of the commands, and an entry from before it opens with none, the version kept', () => {
+test('freshPr has no claim, so no pass of the commands, and a claim with none opens with none, the version kept', () => {
   const manifest = loadManifest(makeRollout({ prs: { A1: { state: 'ready_claimed', pr: 11, claimedSha: 'a1a1a1a' } } }))
   const file = join(manifest.dir, 'ledger.json')
-  const older = JSON.parse(readFileSync(file, 'utf8'))
+  const written = JSON.parse(readFileSync(file, 'utf8'))
 
-  delete older.prs.A1.commands
-  writeFileSync(file, JSON.stringify(older))
+  assert.equal(freshPr().claim, null)
+  assert.equal(written.prs.A1.claim.commands, null)
+  assert.equal(written.version, LEDGER_VERSION)
+  assert.equal(LEDGER_VERSION, 4)
+  assert.equal(openLedger(manifest).prs.A1.claim.commands, null)
+  assert.equal(withDefaults({}).claim, null)
+})
 
-  assert.equal(freshPr().commands, null)
-  assert.equal(Object.hasOwn(readLedger(manifest).prs.A1, 'commands'), false)
-  assert.equal(older.version, LEDGER_VERSION)
-  assert.equal(LEDGER_VERSION, 3)
-  assert.equal(openLedger(manifest).prs.A1.commands, null)
-  assert.equal(withDefaults({}).commands, null)
+test('freshPr of brief and implement is what the step from version 3 gives an entry with only that stage and status', () => {
+  for (const stage of ['brief', 'implement']) {
+    const fresh = freshPr(stage, at(5))
+
+    assert.deepEqual(fresh, fromVersionThree({ stage, status: fresh.status }, { id: 'A1', runs: {} }), stage)
+    assert.deepEqual(Object.keys(fresh), Object.keys(fromVersionThree({ stage, status: fresh.status }, { id: 'A1', runs: {} })), stage)
+    checkShape(fresh, stage, { ordered: true })
+  }
+})
+
+test('freshPr of every stage has exactly the members of its stage, each it owns null, and no status on merged', () => {
+  for (const stage of ['brief', 'implement', 'pre-verify', 'verify', 'merge', 'merged']) {
+    const fresh = freshPr(stage, at(5))
+
+    assert.deepEqual(Object.keys(fresh), [...BASE, 'status', 'pr', ...OWN[stage]], stage)
+
+    for (const member of OWN[stage]) {
+      assert.equal(fresh[member], null, `${stage}: ${member}`)
+    }
+
+    assert.equal(fresh.status === null, stage === 'merged', stage)
+    assert.equal(fresh.pr, null, stage)
+  }
+})
+
+test('openLedger opens the synthetic version 3 rollout as version 4, on disk too, and every entry has exactly the members of its stage', () => {
+  const { dir } = versionThreeRollout()
+
+  try {
+    const manifest = loadManifest(dir)
+    const { data } = openLedger(manifest)
+    const saved = stored(manifest)
+
+    assert.equal(data.version, 4)
+    assert.equal(saved.version, 4)
+
+    for (const [id, entry] of Object.entries(saved.prs)) {
+      checkShape(entry, id)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('migrated takes the version 1 and version 2 ledgers of migrationCases() through the whole chain to version 4', () => {
+  for (const { name, ledger, events, briefs, at: migratedAt } of migrationCases()) {
+    const result = migratedLedger(ledger, { events, briefs, at: migratedAt })
+
+    assert.equal(result.version, 4, name)
+
+    for (const [id, entry] of Object.entries(result.prs)) {
+      checkShape(entry, `${name} ${id}`)
+    }
+  }
 })
 
 const FAILED_AT = '2026-09-01T10:00:00.000Z'
@@ -293,14 +360,14 @@ function withLedger(ledger) {
   return loadManifest(dir)
 }
 
-test('openLedger migrates a version 1 ledger once: version 3 with the runs of its events, also on disk', () => {
+test('openLedger migrates a version 1 ledger once: version 4 with the runs of its events, also on disk', () => {
   const manifest = loadManifest(makeRollout({ legacy: true }))
   const { data } = openLedger(manifest)
 
-  assert.equal(LEDGER_VERSION, 3)
-  assert.equal(data.version, 3)
+  assert.equal(LEDGER_VERSION, 4)
+  assert.equal(data.version, 4)
   assert.deepEqual(runsFromLedger(data), runsFromEvents(readEvents(manifest)))
-  assert.equal(stored(manifest).version, 3)
+  assert.equal(stored(manifest).version, 4)
   assert.deepEqual(stored(manifest).runs, data.runs)
 
   const late = { at: at(90), id: 'A3', kind: 'implement-start', run: 'A3-01-implement', log: 'logs/A3-01-implement.jsonl' }
@@ -310,7 +377,7 @@ test('openLedger migrates a version 1 ledger once: version 3 with the runs of it
   assert.deepEqual(openLedger(manifest).data.runs, data.runs)
 })
 
-test('openLedger: a version 1 ledger without events migrates to no runs, and one without a file starts at version 3 and writes nothing', () => {
+test('openLedger: a version 1 ledger without events migrates to no runs, and one without a file starts at version 4 and writes nothing', () => {
   const legacy = loadManifest(makeRollout({ legacy: true, events: null }))
 
   assert.deepEqual(openLedger(legacy).data.runs, {})
@@ -318,7 +385,7 @@ test('openLedger: a version 1 ledger without events migrates to no runs, and one
   const fresh = loadManifest(makeRollout({ prs: null }))
   const { data } = openLedger(fresh)
 
-  assert.equal(data.version, 3)
+  assert.equal(data.version, 4)
   assert.deepEqual(data.runs, {})
   assert.deepEqual(Object.keys(data.prs), ['A1', 'A2', 'A3'])
   assert.equal(data.hold, null)
@@ -423,7 +490,7 @@ test('openLedger and readLedger refuse a ledger a newer driver wrote, and change
   assert.throws(() => readLedger(manifest), /newer driver/)
   assert.throws(() => migrate(stored(manifest), manifest), /newer driver/)
   assert.throws(() => readLedger(manifest), {
-    message: /^ledger\.json is version 99, written by a newer driver than this one \(version 3\)\./,
+    message: /^ledger\.json is version 99, written by a newer driver than this one \(version 4\)\./,
   })
 
   assert.deepEqual(readFileSync(file), before)
@@ -627,7 +694,7 @@ test('openLedger drops a halt an older driver stored, and saves that', () => {
 
   assert.equal(Object.hasOwn(data, 'halted'), false)
   assert.equal(Object.hasOwn(stored(manifest), 'halted'), false)
-  assert.equal(stored(manifest).version, 3)
+  assert.equal(stored(manifest).version, 4)
 })
 
 test('tickNote and parseTickNote: the numbers of a tick make the round trip, with - for no rate limit, and other notes parse to null', () => {
@@ -677,6 +744,7 @@ const HEAD = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1'
 const CLAIM = { pr: 11, claimedSha: HEAD }
 const VERIFICATION = { sha: HEAD, patchId: 'patch-a1', at: at(80) }
 const SLOT = { kind: 'waiting', code: 'slot' }
+const SLOT_AT = { ...SLOT, since: at(5) }
 
 function brief(kind, run = 'A1-02-fix') {
   return { kind, question: 'Which API?', evidence: 'one\ntwo', run }
@@ -716,13 +784,17 @@ const FILL_ROWS = [
     'fixing',
     { state: 'fixing', pr: 11, fixReason: 'CI is red', fixNote: 'test fails' },
     {},
-    ['implement', { kind: 'running', code: 'fix', reason: 'ci-red', run: 'A1-03-fix' }, { reason: 'ci-red', note: 'test fails' }],
+    [
+      'implement',
+      { kind: 'running', code: 'fix', reason: 'ci-red', run: 'A1-03-fix' },
+      { reason: 'ci-red', text: 'CI is red', note: 'test fails', firstRun: false },
+    ],
   ],
   [
     'needs_fix',
     { state: 'needs_fix', pr: 11, fixReason: 'out of scope', fixNote: 'revert' },
     {},
-    ['implement', SLOT, { reason: 'scope', note: 'revert' }],
+    ['implement', SLOT, { reason: 'scope', text: 'out of scope', note: 'revert', firstRun: false }],
   ],
   [
     'ready_claimed',
@@ -781,7 +853,7 @@ const FILL_ROWS = [
     'blocked on a closed PR',
     { state: 'blocked', ...CLAIM, blocked: { kind: 'closed', question: 'PR #11 was closed.', evidence: '', run: null } },
     {},
-    ['pre-verify', { kind: 'needs-you', code: 'closed' }, null],
+    ['pre-verify', { kind: 'needs-you', code: 'closed', from: null }, null],
   ],
   [
     'escalated out of attempts',
@@ -794,19 +866,23 @@ const FILL_ROWS = [
       fixNote: 'still red',
     },
     {},
-    ['implement', { kind: 'needs-you', code: 'attempts-exhausted', role: 'fix', limit: 4 }, { reason: 'ci-red', note: 'still red' }],
+    [
+      'implement',
+      { kind: 'needs-you', code: 'attempts-exhausted', role: 'fix', limit: 4, run: null },
+      { reason: 'ci-red', text: 'CI is red', note: 'still red', firstRun: false },
+    ],
   ],
   [
     'escalated over a dispute',
     { state: 'escalated', ...CLAIM, escalation: 'disputed finding', lastError: 'F1 still open' },
     {},
-    ['verify', { kind: 'needs-you', code: 'dispute', findings: [], text: 'F1 still open' }, null],
+    ['verify', { kind: 'needs-you', code: 'dispute', findings: [], text: 'F1 still open', run: null, note: '' }, null],
   ],
   [
     'escalated for errors',
     { state: 'escalated', ...CLAIM, escalation: 'repeated errors', lastError: 'boom', tickErrors: 5 },
     {},
-    ['pre-verify', { kind: 'needs-you', code: 'errors', error: 'boom', count: 5 }, null],
+    ['pre-verify', { kind: 'needs-you', code: 'errors', error: 'boom', count: 5, run: null }, null],
   ],
   ['interrupted verifier', { state: 'interrupted', ...CLAIM, interruptedRole: 'verify' }, {}, ['verify', SLOT, null]],
   [
@@ -819,7 +895,7 @@ const FILL_ROWS = [
     'interrupted implementer',
     { state: 'interrupted', pr: 11, interruptedRole: 'fix' },
     {},
-    ['implement', SLOT, { reason: 'no-report', note: '' }],
+    ['implement', SLOT, { reason: 'no-report', text: '', note: '', firstRun: false }],
   ],
   ['merged', { state: 'merged', pr: 11 }, {}, ['merged', null, null]],
 ]
@@ -853,17 +929,18 @@ function untimed(value) {
 
 // A row's `since` names the time the migration takes in place of the time of the open.
 for (const [name, fields, rollout, [stage, status, fix]] of FILL_ROWS) {
-  test(`openLedger migrates a version 2 entry to version 3: ${name}`, () => {
+  test(`openLedger migrates a version 2 entry to version 4: ${name}`, () => {
     const before = Date.now()
     const { manifest, entry } = openedA1(fields, rollout)
 
-    assert.deepEqual([entry.stage, untimed(entry.status), untimed(entry.fix)], [stage, status, fix])
+    assert.deepEqual([entry.stage, untimed(entry.status), untimed(entry.fix ?? null)], [stage, status, fix])
     assert.deepEqual(
       REMOVED.filter((key) => Object.hasOwn(entry, key)),
       [],
     )
 
-    assert.equal(stored(manifest).version, 3)
+    assert.equal(stored(manifest).version, 4)
+    checkShape(entry, name)
 
     for (const stamped of [entry.status, entry.fix].filter(Boolean)) {
       if (rollout.since) {
@@ -884,7 +961,7 @@ test('openLedger: stateOf of every migrated row gives back the stored state', ()
 })
 
 test('openLedger fills the other cases of a run, a block, an escalation and an interruption', () => {
-  const errors = { kind: 'needs-you', code: 'errors', error: '', count: 0 }
+  const errors = { kind: 'needs-you', code: 'errors', error: '', count: 0, run: null }
   const rows = [
     [{ state: 'fixing', pr: 11 }, 'implement', { kind: 'running', code: 'fix', reason: 'no-report', run: 'A1-03-fix' }],
     [{ state: 'blocked', pr: 11, blocked: brief('stuck') }, 'implement', { kind: 'needs-you', code: 'obstacle', question: asked('stuck') }],
@@ -911,12 +988,12 @@ test('openLedger fills the other cases of a run, a block, an escalation and an i
     [
       { state: 'blocked', pr: 11, blocked: { kind: 'closed', question: 'closed', evidence: '', run: null } },
       'implement',
-      { kind: 'needs-you', code: 'closed' },
+      { kind: 'needs-you', code: 'closed', from: null },
     ],
     [
       { state: 'escalated', escalation: 'brief attempts exhausted', attempts: { brief: 2 } },
       'brief',
-      { kind: 'needs-you', code: 'attempts-exhausted', role: 'brief', limit: 2 },
+      { kind: 'needs-you', code: 'attempts-exhausted', role: 'brief', limit: 2, run: null },
     ],
     [{ state: 'escalated', ...CLAIM, verified: VERIFICATION, escalation: 'repeated errors' }, 'merge', errors],
     [{ state: 'escalated', sessionId: 'session-1' }, 'implement', errors],
@@ -1040,15 +1117,15 @@ test('the migration from version 2 fills an entry again when its stage disagrees
   assert.deepEqual(reopened.A3, kept)
 })
 
-test('openLedger: a version 2 ledger it migrated and saved says version 3', () => {
+test('openLedger: a version 2 ledger it migrated and saved says version 4', () => {
   const manifest = withLedger({ version: 2, prs: { A1: { state: 'needs_fix', pr: 11 } }, runs: {}, hold: null })
   const ledger = openLedger(manifest)
 
   ledger.save()
 
-  assert.equal(stored(manifest).version, 3)
+  assert.equal(stored(manifest).version, 4)
   assert.equal(stored(manifest).prs.A1.stage, 'implement')
-  assert.match(readFileSync(join(manifest.dir, 'ledger.json'), 'utf8'), /^\{\n {2}"version": 3,/)
+  assert.match(readFileSync(join(manifest.dir, 'ledger.json'), 'utf8'), /^\{\n {2}"version": 4,/)
 })
 
 test('openLedger migrates a version 2 ledger: a held PR gets a hold by the maintainer, paused becomes the rollout hold, and halted goes', () => {
@@ -1067,7 +1144,7 @@ test('openLedger migrates a version 2 ledger: a held PR gets a hold by the maint
   assert.deepEqual(untimed(prs.A1.status), { kind: 'waiting', code: 'held', scope: 'pr' })
   assert.deepEqual(data.hold, { at: data.hold.at, by: 'maintainer', reason: null })
   assert.deepEqual([Object.hasOwn(data, 'paused'), Object.hasOwn(data, 'halted')], [false, false])
-  assert.equal(stored(manifest).version, 3)
+  assert.equal(stored(manifest).version, 4)
   assert.deepEqual(stored(manifest).prs.A1.hold, prs.A1.hold)
 })
 
@@ -1080,7 +1157,7 @@ test('openLedger migrates a version 1 ledger: a pending PR whose brief file exis
 
   const { data, prs } = openLedger(manifest)
 
-  assert.equal(data.version, 3)
+  assert.equal(data.version, 4)
   assert.deepEqual([prs.A1.stage, untimed(prs.A1.status), prs.A1.fix], ['implement', SLOT, null])
   assert.deepEqual([prs.A2.stage, untimed(prs.A2.status)], ['brief', SLOT])
 })
@@ -1114,23 +1191,23 @@ test('openLedger migrates the mark of a parked READY report and of a cut-off imp
   const parked = openedA1({ state: 'interrupted', interruptedRole: 'report', ready: { status: 'READY', pr: 11, headSha: HEAD } }).entry
 
   assert.deepEqual(
-    [parked.stage, untimed(parked.status), parked.reportUnchecked, parked.implementCutOff],
+    [parked.stage, untimed(parked.status), parked.reportUnchecked, Object.hasOwn(parked, 'fix')],
     ['pre-verify', { kind: 'waiting', code: 'github' }, true, false],
   )
 
   const cut = openedA1({ state: 'interrupted', interruptedRole: 'implement' }).entry
 
   assert.deepEqual(
-    [cut.stage, untimed(cut.status), untimed(cut.fix), cut.implementCutOff, cut.reportUnchecked],
-    ['implement', SLOT, { reason: 'no-report', note: '' }, true, false],
+    [cut.stage, untimed(cut.status), untimed(cut.fix), cut.reportUnchecked],
+    ['implement', SLOT, { reason: 'no-report', text: '', note: '', firstRun: true }, false],
   )
 
   const fixRun = openedA1({ state: 'interrupted', pr: 11, interruptedRole: 'fix' }).entry
 
-  assert.deepEqual([untimed(fixRun.fix), fixRun.implementCutOff, fixRun.reportUnchecked], [{ reason: 'no-report', note: '' }, false, false])
+  assert.deepEqual([untimed(fixRun.fix), fixRun.reportUnchecked], [{ reason: 'no-report', text: '', note: '', firstRun: false }, false])
 })
 
-test('openLedger migrates the question a running delegate works on into delegate.question', () => {
+test('openLedger migrates the question a running delegate works on into the asked of its status', () => {
   const running = { kind: 'running', code: 'delegate', question: 'needs-decision', run: 'A1-05-delegate', since: at(60) }
   const { entry } = openedA1({
     state: 'blocked',
@@ -1142,13 +1219,14 @@ test('openLedger migrates the question a running delegate works on into delegate
     hold: null,
   })
 
-  assert.deepEqual([entry.stage, entry.status], ['implement', running])
-  assert.deepEqual(entry.delegate.question, asked('needs-decision'))
-  assert.equal(entry.delegate.question.text, 'Which API?')
+  assert.deepEqual([entry.stage, entry.status], ['implement', { ...running, asked: asked('needs-decision') }])
+  assert.equal(entry.status.asked.text, 'Which API?')
+  assert.equal(Object.hasOwn(entry.delegate, 'question'), false)
 
   const waiting = openedA1({ state: 'blocked', pr: 11, blocked: brief('needs-decision') }).entry
 
-  assert.equal(waiting.delegate.question, null)
+  assert.equal(waiting.status.code, 'decision')
+  assert.equal(Object.hasOwn(waiting.delegate, 'question'), false)
 })
 
 // The guesses of the view for a block or an escalation with no stamps, made once by the migration.
@@ -1217,8 +1295,18 @@ test('the migration from version 2 stamps an escalation with no time of its own,
   assert.deepEqual([stamped.status.since, stamped.escalationRun], [at(38), 'A1-01-implement'])
 })
 
-test('an entry from a ledger without sessionCostUsd loads with 0', () => {
-  assert.equal(freshPr().sessionCostUsd, 0)
-  assert.equal(withDefaults({ sessionId: 'session-1' }).sessionCostUsd, 0)
-  assert.equal(withDefaults({ sessionId: 'session-1', sessionCostUsd: 2.5 }).sessionCostUsd, 2.5)
+test('an entry from a ledger without sessionCostUsd opens with a session that cost 0', () => {
+  const manifest = withLedger({
+    version: 3,
+    prs: { A1: { stage: 'implement', status: SLOT_AT, sessionId: 'session-1' } },
+    runs: {},
+    hold: null,
+  })
+
+  assert.equal(freshPr().session, null)
+  assert.deepEqual(openLedger(manifest).prs.A1.session, { id: 'session-1', costUsd: 0 })
+  assert.deepEqual(withDefaults({ stage: 'implement', session: { id: 'session-1', costUsd: 2.5 } }).session, {
+    id: 'session-1',
+    costUsd: 2.5,
+  })
 })

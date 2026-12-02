@@ -5,25 +5,50 @@ import { join } from 'node:path'
 import { briefGates } from '../lib/checks.mjs'
 import { freshPr } from '../lib/ledger.mjs'
 import { loadManifest } from '../lib/manifest.mjs'
-import {
-  briefReviewNotes,
-  briefReviewPrompt,
-  briefWritePrompt,
-  codeScanningNote,
-  delegatePrompt,
-  findingsNote,
-  fixPrompt,
-  implementPrompt,
-  preVerifyNote,
-  resumeFreshPrompt,
-  verifyPrompt,
-  verifyRecipe,
-} from '../lib/prompts.mjs'
+import * as promptModule from '../lib/prompts.mjs'
+import { briefReviewNotes, codeScanningNote, findingsNote, preVerifyNote, verifyRecipe } from '../lib/prompts.mjs'
 import { matchKey } from '../lib/review.ts'
 import { recordAnswers, recordFindings } from '../lib/transitions.ts'
 import { makeRollout } from './fixtures.mjs'
+import { strictEntry } from './strict-entry.mjs'
 
-const STATE = { ...freshPr(), pr: 12, ready: { status: 'READY' } }
+// Each prompt gets its entry wrapped, so a read of a version 3 name throws.
+function strict(prompt) {
+  return (manifest, pr, entry, ...rest) => prompt(manifest, pr, strictEntry(entry), ...rest)
+}
+
+const briefReviewPrompt = strict(promptModule.briefReviewPrompt)
+const briefWritePrompt = strict(promptModule.briefWritePrompt)
+const delegatePrompt = strict(promptModule.delegatePrompt)
+const fixPrompt = strict(promptModule.fixPrompt)
+const implementPrompt = strict(promptModule.implementPrompt)
+const resumeFreshPrompt = strict(promptModule.resumeFreshPrompt)
+const verifyPrompt = strict(promptModule.verifyPrompt)
+
+const STATE = { ...freshPr(), pr: 12, report: { status: 'READY' } }
+const DELEGATING = {
+  kind: 'running',
+  code: 'delegate',
+  question: 'needs-decision',
+  asked: { kind: 'needs-decision', text: 'Q', evidence: 'E', run: null, delegate: null },
+  run: 'A1-02-delegate',
+  since: '2026-09-01T11:00:00.000Z',
+}
+
+// A claim of HEAD, with the defaults of a fresh one.
+function claimWith(fields) {
+  return {
+    sha: HEAD,
+    at: null,
+    ciPendingSince: null,
+    outOfScope: [],
+    workflowFiles: [],
+    criteria: null,
+    commands: null,
+    results: null,
+    ...fields,
+  }
+}
 
 function render({ public: isPublic, denylist, runtime = 'host' }) {
   const manifest = loadManifest(makeRollout())
@@ -38,7 +63,7 @@ function render({ public: isPublic, denylist, runtime = 'host' }) {
     briefWrite: briefWritePrompt(manifest, pr, STATE),
     briefReview: briefReviewPrompt(manifest, pr, STATE, '# draft'),
     verify: verifyPrompt(manifest, pr, STATE, 'a1a1a1a'),
-    delegate: delegatePrompt(manifest, pr, { ...STATE, blocked: { kind: 'needs-decision', question: 'Q', evidence: 'E' } }),
+    delegate: delegatePrompt(manifest, pr, { ...STATE, status: DELEGATING }),
   }
 }
 
@@ -144,7 +169,7 @@ test('prompts: the brief writer and the reviewer see every earlier answer, oldes
     { question: null, answer: 'The plan moved to a new file.' },
   ]
 
-  const entry = { ...STATE, briefAnswers }
+  const entry = { ...STATE, brief: { ...STATE.brief, answers: briefAnswers } }
   const prompts = {
     write: briefWritePrompt(manifest, pr, entry),
     review: briefReviewPrompt(manifest, pr, entry, '# A1\n\n## Goal\n\nRename the flag.'),
@@ -209,7 +234,7 @@ test('prompts: every step starts its own line and the recipe sits indented under
 test('prompts: the brief writers know which dependencies are merged and which are only verified', () => {
   const manifest = loadManifest(makeRollout())
   const pr = manifest.all.find((item) => item.id === 'A2')
-  const entry = { briefAnswers: [], noteHistory: [] }
+  const entry = freshPr()
   const heads = [{ id: 'A1', sha: 'a1a1a1a1a1a1a1a1', patchId: 'patch-a1' }]
 
   assert.match(
@@ -233,8 +258,11 @@ test('prompts: the brief writers know which dependencies are merged and which ar
 test('prompts: the implementer hears of a dependency that changed after the brief saw it', () => {
   const manifest = loadManifest(makeRollout())
   const pr = manifest.all.find((item) => item.id === 'A2')
-  const quiet = implementPrompt(manifest, pr, { briefDrift: [], noteHistory: [] })
-  const drifted = implementPrompt(manifest, pr, { briefDrift: [{ id: 'A1', sha: 'a1a1a1a1a1a1' }], noteHistory: [] })
+  const quiet = implementPrompt(manifest, pr, freshPr('implement'))
+  const drifted = implementPrompt(manifest, pr, {
+    ...freshPr('implement'),
+    brief: { ...freshPr().brief, drift: [{ id: 'A1', sha: 'a1a1a1a1a1a1' }] },
+  })
 
   assert.doesNotMatch(quiet, /The brief and its dependencies/)
   assert.match(drifted, /## The brief and its dependencies\n\nThe brief was written before these dependencies merged/)
@@ -338,16 +366,30 @@ test('prompts: the delegate sees the question, the plan, the brief and every ear
 
   const manifest = loadManifest(dir)
   const pr = manifest.all[0]
-  const noteHistory = [
-    { at: '2026-09-01T10:00:00.000Z', by: 'maintainer', kind: 'needs-decision', question: 'Which name?', text: 'Call it --delay.' },
+  const records = [
+    {
+      at: '2026-09-01T10:00:00.000Z',
+      by: 'maintainer',
+      channel: 'inbox',
+      text: 'Call it --delay.',
+      answers: { kind: 'needs-decision', question: 'Which name?' },
+      run: null,
+    },
   ]
 
-  const question = { kind: 'needs-decision', text: 'Keep the old flag?', evidence: 'cli.mjs:12 reads --wait.', run: null, delegate: null }
-  const delegate = { ...STATE.delegate, question }
+  const asked = { kind: 'needs-decision', text: 'Keep the old flag?', evidence: 'cli.mjs:12 reads --wait.', run: null, delegate: null }
+  const status = {
+    kind: 'running',
+    code: 'delegate',
+    question: 'needs-decision',
+    asked,
+    run: 'A1-02-delegate',
+    since: '2026-09-01T11:00:00.000Z',
+  }
 
   manifest.repo.denylist = ['acme-client', 'example corp']
 
-  const text = delegatePrompt(manifest, pr, { ...STATE, delegate, noteHistory })
+  const text = delegatePrompt(manifest, pr, { ...STATE, status, notes: { queued: null, records } })
 
   for (const part of [
     'Keep the old flag?',
@@ -367,22 +409,39 @@ test('prompts: the delegate sees the question, the plan, the brief and every ear
   }
 
   assert.equal(text.includes('{{'), false)
-  assert.ok(delegatePrompt(manifest, manifest.all[2], { ...freshPr(), delegate }).includes('No brief has been written yet.'))
-  assert.ok(delegatePrompt(manifest, pr, { ...freshPr(), delegate }).includes('## Earlier answers\n\nOldest first.\n\n(none)\n'))
+  assert.ok(delegatePrompt(manifest, manifest.all[2], { ...freshPr(), status }).includes('No brief has been written yet.'))
+  assert.ok(delegatePrompt(manifest, pr, { ...freshPr(), status }).includes('## Earlier answers\n\nOldest first.\n\n(none)\n'))
 })
 
 const DELEGATE_PREFIX = "Answer from the delegate, on the maintainer's behalf, from the plan:\n\n"
 const NOTE_HISTORY = [
-  { at: '2026-09-01T10:00:00.000Z', by: 'maintainer', kind: 'needs-decision', question: 'Keep the old flag?', text: 'Drop it.' },
+  {
+    at: '2026-09-01T10:00:00.000Z',
+    by: 'maintainer',
+    channel: 'inbox',
+    text: 'Drop it.',
+    answers: { kind: 'needs-decision', question: 'Keep the old flag?' },
+    run: null,
+  },
   {
     at: '2026-09-01T11:00:00.000Z',
     by: 'delegate',
-    kind: 'needs-decision',
-    question: 'Which name?',
+    channel: 'inbox',
     text: `${DELEGATE_PREFIX}Call it --delay.`,
+    answers: { kind: 'needs-decision', question: 'Which name?' },
+    run: null,
   },
-  { at: '2026-09-01T12:00:00.000Z', by: 'maintainer', kind: null, question: null, text: 'Document the rename in the README.' },
+  {
+    at: '2026-09-01T12:00:00.000Z',
+    by: 'maintainer',
+    channel: 'inbox',
+    text: 'Document the rename in the README.',
+    answers: null,
+    run: null,
+  },
 ]
+
+const NOTES = { queued: null, records: NOTE_HISTORY }
 
 function decisionPrompts(manifest, pr, entry) {
   return {
@@ -396,7 +455,7 @@ test('prompts: the verifier and a fresh implementer see every recorded decision 
   const manifest = loadManifest(makeRollout())
   const pr = manifest.all[0]
 
-  for (const [name, text] of Object.entries(decisionPrompts(manifest, pr, { ...STATE, noteHistory: NOTE_HISTORY }))) {
+  for (const [name, text] of Object.entries(decisionPrompts(manifest, pr, { ...STATE, notes: NOTES }))) {
     const brief = text.indexOf('## Brief for A1')
     const section = text.indexOf('## Decisions after the brief')
     const order = NOTE_HISTORY.map((note) => text.indexOf(note.text))
@@ -505,7 +564,7 @@ test('findingsNote: numbers the findings in order, lists the failed checklist it
 
 test('prompts: the verifier re-checks the previous findings after the brief and the decisions, as claims with their answers', () => {
   const manifest = loadManifest(makeRollout())
-  const text = verifyPrompt(manifest, manifest.all[0], answered({ ...STATE, noteHistory: NOTE_HISTORY }), 'a1a1a1a')
+  const text = verifyPrompt(manifest, manifest.all[0], answered({ ...STATE, notes: NOTES }), 'a1a1a1a')
   const brief = text.indexOf('## Brief for A1')
   const decisions = text.indexOf('## Decisions after the brief')
   const section = text.indexOf('## Findings to re-check')
@@ -795,7 +854,7 @@ test('prompts: the verifier sees the recommended commands that failed at its SHA
   const manifest = loadManifest(makeRollout())
   const pr = manifest.all[0]
   const preVerify = { sha: HEAD, at: '2026-09-01T10:00:00.000Z', results: [commandRecord(), LINT_FAILED] }
-  const text = verifyPrompt(manifest, pr, answered({ ...STATE, noteHistory: NOTE_HISTORY, preVerify }), HEAD)
+  const text = verifyPrompt(manifest, pr, answered({ ...STATE, notes: NOTES, claim: claimWith({ results: preVerify }) }), HEAD)
   const decisions = text.indexOf('## Decisions after the brief')
   const section = text.indexOf('\n## Recommended commands that failed\n')
   const findings = text.indexOf('## Findings to re-check')
@@ -823,9 +882,9 @@ test('prompts: the verifier gets no failed commands for another SHA, for passes 
   const at = '2026-09-01T10:00:00.000Z'
   const requiredFailed = commandRecord({ result: 'fail', summary: 'exit 1', exitCode: 1 })
   const entries = [
-    { ...STATE, preVerify: { sha: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', at, results: [LINT_FAILED] } },
-    { ...STATE, preVerify: { sha: HEAD, at, results: [commandRecord()] } },
-    { ...STATE, preVerify: { sha: HEAD, at, results: [requiredFailed] } },
+    { ...STATE, claim: claimWith({ results: { sha: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', at, results: [LINT_FAILED] } }) },
+    { ...STATE, claim: claimWith({ results: { sha: HEAD, at, results: [commandRecord()] } }) },
+    { ...STATE, claim: claimWith({ results: { sha: HEAD, at, results: [requiredFailed] } }) },
     STATE,
     freshPr(),
   ]
@@ -833,7 +892,7 @@ test('prompts: the verifier gets no failed commands for another SHA, for passes 
   for (const entry of entries) {
     const text = verifyPrompt(manifest, pr, entry, HEAD)
 
-    assert.equal(text.includes('\n## Recommended commands that failed\n'), false, JSON.stringify(entry.preVerify))
+    assert.equal(text.includes('\n## Recommended commands that failed\n'), false, JSON.stringify(entry.claim))
     assert.equal(text.includes('{{'), false)
   }
 })
@@ -848,7 +907,13 @@ test('prompts: the verifier gets the project criteria with their id and level, b
   const manifest = loadManifest(makeRollout())
   const pr = manifest.all[0]
   const preVerify = { sha: HEAD, at: '2026-09-01T10:00:00.000Z', results: [LINT_FAILED] }
-  const text = verifyPrompt(manifest, pr, answered({ ...STATE, noteHistory: NOTE_HISTORY, preVerify, verifyCriteria: CRITERIA }), HEAD)
+  const text = verifyPrompt(
+    manifest,
+    pr,
+    answered({ ...STATE, notes: NOTES, claim: claimWith({ results: preVerify, criteria: CRITERIA }) }),
+    HEAD,
+  )
+
   const commands = text.indexOf('\n## Recommended commands that failed\n')
   const section = text.indexOf('\n## Project criteria\n')
   const findings = text.indexOf('## Findings to re-check')
@@ -880,7 +945,7 @@ test('prompts: the verifier gets the project criteria with their id and level, b
 
   assert.equal(text.includes('{{'), false)
 
-  const alone = verifyPrompt(manifest, pr, { ...STATE, verifyCriteria: CRITERIA.slice(2) }, HEAD)
+  const alone = verifyPrompt(manifest, pr, { ...STATE, claim: claimWith({ criteria: CRITERIA.slice(2) }) }, HEAD)
 
   assert.ok(alone.trimEnd().endsWith('\n\n- V3 (recommended): Docs: every new option has its row.'), 'last without findings')
 })
@@ -891,10 +956,15 @@ test('prompts: without project criteria the verifier gets no such section', () =
 
   manifest.gates.verify = { required: ['A new branch has a test.'], recommended: [] }
 
-  for (const entry of [STATE, freshPr(), { ...STATE, verifyCriteria: [] }, { ...STATE, verifyCriteria: null }]) {
+  for (const entry of [
+    STATE,
+    freshPr(),
+    { ...STATE, claim: claimWith({ criteria: [] }) },
+    { ...STATE, claim: claimWith({ criteria: null }) },
+  ]) {
     const text = verifyPrompt(manifest, pr, entry, HEAD)
 
-    assert.equal(text.includes('\n## Project criteria\n'), false, JSON.stringify(entry.verifyCriteria))
+    assert.equal(text.includes('\n## Project criteria\n'), false, JSON.stringify(entry.claim))
     assert.equal(text.includes('A new branch has a test.'), false, 'the prompt never reads the manifest')
     assert.equal(text.includes('{{'), false)
   }
@@ -1019,7 +1089,7 @@ const CANDIDATES_BLOCK = [
 test('prompts: the verifier gets the candidates of an external review by id and severity, after the criteria and before the findings', () => {
   const manifest = loadManifest(makeRollout())
   const pr = manifest.all[0]
-  const entry = answered({ ...STATE, verifyCriteria: CRITERIA, review: reviewedAt(HEAD) })
+  const entry = answered({ ...STATE, claim: claimWith({ criteria: CRITERIA }), review: reviewedAt(HEAD) })
   const text = verifyPrompt(manifest, pr, entry, HEAD)
   const criteria = text.indexOf('\n## Project criteria\n')
   const section = text.indexOf('\n## Candidates from an external review\n')

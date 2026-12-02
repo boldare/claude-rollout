@@ -6,6 +6,7 @@ import { createDriver } from '../lib/driver.mjs'
 import { GitHubError } from '../lib/gh.mjs'
 import { baseChecks, DRIVER_MARKER, setFetch } from '../lib/github.mjs'
 import { postCommand, readLedger } from '../lib/ledger.mjs'
+import { fromVersionThree } from '../lib/migrations.ts'
 import { loadManifest } from '../lib/manifest.mjs'
 import { processStartTime } from '../lib/sandbox.mjs'
 import { TRACE_MARKER, traceDigest, traceOf } from '../lib/trace.ts'
@@ -332,7 +333,7 @@ test('start: run states a stopped driver left are recovered, the label is ensure
   const posts = github.requests().filter((request) => request.method === 'POST' && request.path === labels)
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.implementCutOff, true)
+  assert.equal(entry.fix?.firstRun ?? false, true)
   assert.equal(entry.attempts.implement, 0)
   assert.deepEqual(eventsSince(manifest)[0], { id: 'A2', kind: 'recovered-interrupted', role: 'implement' })
   assert.equal(posts.length, 1)
@@ -356,7 +357,7 @@ test('tick: maintainer feedback waits for a quiet window, then sends the PR to a
   await driver.tick()
 
   assert.deepEqual(placeOf(entry), ['merge', 'waiting', 'held'])
-  assert.equal(entry.feedbackWaiting, true)
+  assert.equal(entry.feedback.waiting, true)
   assert.ok(!kindsSince(manifest).includes('review-feedback'))
 
   // minutesSince reads Date.now(), not the driver's clock, so the comment ages instead.
@@ -394,7 +395,7 @@ test('tick: a review comment on a PR that waits for a decision starts a fix with
   manifest.repo.maintainers = ['maint']
   await driver.tick()
 
-  assert.deepEqual([entry.stage, entry.status.code, entry.feedbackWaiting], ['implement', 'decision', true])
+  assert.deepEqual([entry.stage, entry.status.code, entry.feedback.waiting], ['implement', 'decision', true])
   assert.ok(!kindsSince(manifest).includes('review-feedback'))
 
   github.answer(commentRoutes(10))
@@ -403,10 +404,10 @@ test('tick: a review comment on a PR that waits for a decision starts a fix with
   assert.deepEqual(kindsSince(manifest), ['review-feedback', 'needs-fix'])
   assert.deepEqual(eventsSince(manifest).at(-1), { id: 'A1', kind: 'needs-fix', reason: 'maintainer review' })
   assert.deepEqual([entry.stage, entry.status.kind, entry.status.code], ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fixReason], ['maintainer-review', 'maintainer review'])
-  assert.match(entry.fixNote, /\[conversation-501\] the PR as a whole\n {3}"Keep the flag, and rename it\."/)
+  assert.deepEqual([entry.fix.reason, entry.fix?.text], ['maintainer-review', 'maintainer review'])
+  assert.match(entry.fix?.note, /\[conversation-501\] the PR as a whole\n {3}"Keep the flag, and rename it\."/)
   assert.deepEqual(
-    entry.feedbackInFix.map((item) => item.id),
+    entry.feedback.inFix.map((item) => item.id),
     ['conversation-501'],
   )
 })
@@ -439,8 +440,8 @@ test('tick: a review comment that comes while an agent runs waits unread until t
     ['review-feedback', 'note-queued'],
   )
 
-  assert.deepEqual([entry.fix.reason, entry.fixReason], ['ci-red', 'CI is red'])
-  assert.match(entry.pendingNote, /"Keep the flag, and rename it\."/)
+  assert.deepEqual([entry.fix.reason, entry.fix?.text], ['ci-red', 'CI is red'])
+  assert.match(entry.notes.queued, /"Keep the flag, and rename it\."/)
 })
 
 test('tick: a merged PR reads no review comments', async () => {
@@ -970,7 +971,7 @@ test('tick: a PR gets its stage and status as labels, once', async () => {
     ],
   )
 
-  assert.deepEqual(driver.ledger.prs.A1.stageLabels, REJECTED_LABELS)
+  assert.deepEqual(driver.ledger.prs.A1.labels.set, REJECTED_LABELS)
 })
 
 test('tick: when the PR moves on, the old stage and status come off', async () => {
@@ -1005,7 +1006,7 @@ test('tick: the labels of a driver from before stages come off on the next tick'
     ['delete', 'rollout-reason:verifier-findings'],
   ])
 
-  assert.deepEqual(driver.ledger.prs.A1.stageLabels, REJECTED_LABELS)
+  assert.deepEqual(driver.ledger.prs.A1.labels.set, REJECTED_LABELS)
 })
 
 test('tick: the labels the PR really carries count, so one removed or added by hand is put right', async () => {
@@ -1034,8 +1035,8 @@ test('tick: a label that is off already counts as removed', async () => {
 
   await driver.tick()
 
-  assert.equal(driver.ledger.prs.A1.stageLabelError, null)
-  assert.deepEqual(driver.ledger.prs.A1.stageLabels, REJECTED_LABELS)
+  assert.equal(driver.ledger.prs.A1.labels.error, null)
+  assert.deepEqual(driver.ledger.prs.A1.labels.set, REJECTED_LABELS)
 })
 
 test('tick: a label that exists already is updated, as gh label create --force did', async () => {
@@ -1059,7 +1060,7 @@ test('tick: a label that exists already is updated, as gh label create --force d
     ],
   )
 
-  assert.deepEqual(driver.ledger.prs.A1.stageLabels, REJECTED_LABELS)
+  assert.deepEqual(driver.ledger.prs.A1.labels.set, REJECTED_LABELS)
 })
 
 test('tick: during a GitHub outage no label call is made', async () => {
@@ -1079,14 +1080,14 @@ test('tick: a label GitHub refuses is kept on the PR row, counts no error and is
 
   await driver.tick()
 
-  assert.match(driver.ledger.prs.A1.stageLabelError, /HTTP 403/)
-  assert.deepEqual(driver.ledger.prs.A1.stageLabels, [])
+  assert.match(driver.ledger.prs.A1.labels.error, /HTTP 403/)
+  assert.deepEqual(driver.ledger.prs.A1.labels.set, [])
   assert.ok(!eventsSince(manifest, before).some((event) => event.kind === 'error' && /labels/.test(event.error ?? '')))
 
   github.answer([prRoute(), ...labelRoutes()])
   await driver.tick()
 
-  assert.equal(driver.ledger.prs.A1.stageLabelError, null)
+  assert.equal(driver.ledger.prs.A1.labels.error, null)
   assert.equal(labelWrites(github).length, 2)
 })
 
@@ -1148,7 +1149,6 @@ test('trace: a new verdict, an approval and a new stage each edit the same comme
   const posted = github.requests().length
 
   entry.verdicts = [...entry.verdicts, failed]
-  entry.verdict = failed
   await driver.tick()
 
   assert.deepEqual(
@@ -1156,7 +1156,7 @@ test('trace: a new verdict, an approval and a new stage each edit the same comme
     ['PASS', 'FAIL'],
   )
 
-  entry.approved = { sha: SHA, patchId: 'patch-a1', at: at(86), channel: 'inbox' }
+  entry.approval = { sha: SHA, patchId: 'patch-a1', at: at(86), channel: 'inbox' }
   await driver.tick()
 
   assert.equal(lastTrace(manifest, driver, github).written.approval.sha, SHA)
@@ -1192,7 +1192,7 @@ test('trace: a failed write stays on the PR, counts no error, lets the rest of t
   assert.deepEqual([entry.trace.comment, entry.trace.digest, entry.trace.at], [null, null, null])
   assert.equal(entry.tickErrors, 0)
   assert.ok(!events.some((event) => ['error', 'tick-error', 'trace-failed'].includes(event.kind)), JSON.stringify(events))
-  assert.deepEqual(entry.stageLabels, REJECTED_LABELS)
+  assert.deepEqual(entry.labels.set, REJECTED_LABELS)
   assert.equal(readLedger(manifest).prs.A1.trace.error, entry.trace.error, 'the tick saves it')
 
   github.answer([prRoute(), ...labelRoutes(), ...traceRoutes()])
@@ -1248,7 +1248,7 @@ test('trace: during a GitHub outage no comment call is made', async () => {
 
   assert.ok(driver.ledger.data.githubUnavailable)
   assert.deepEqual(commentRequests(github), [])
-  assert.equal(driver.ledger.prs.A1.trace, undefined)
+  assert.equal(driver.ledger.prs.A1.trace, null)
 })
 
 test('trace: without policy.trace the driver writes no comment', async () => {
@@ -1264,7 +1264,7 @@ test('trace: without policy.trace the driver writes no comment', async () => {
     [],
   )
 
-  assert.ok(!Object.hasOwn(driver.ledger.prs.A1, 'trace'))
+  assert.equal(driver.ledger.prs.A1.trace, null)
 })
 
 test('trace: in a tick where the gate merges under merge auto, the last write is the merge, and the next tick writes nothing', async () => {
@@ -1358,7 +1358,7 @@ async function fixRun(refunds) {
 
   const setup = modelDriver({ A1: owed, A3: { state: 'merged', pr: 13 } }, { result: (options) => agent.runAgent(null, null, options) })
 
-  await launched(setup, 'fix', { reason: setup.entry.fixReason, note: setup.entry.fixNote })
+  await launched(setup, 'fix', { reason: setup.entry.fix?.text, note: setup.entry.fix?.note })
 
   return { ...setup, signals: agent.signals }
 }
@@ -1373,9 +1373,9 @@ test('start, stop and a driver that died: stop, or a signal', async () => {
   assert.equal(signals[0].aborted, true)
   assert.equal(driver.running.has('A1'), false)
   assert.deepEqual(resumesAt(entry), { ...FIX_KEPT, fixAttempts: 0, refunds: 1 })
-  assert.equal(entry.retryAfter, null)
+  assert.equal(entry.backoff.until, null)
   assert.deepEqual(resumesAt(savedEntry(manifest, 'A1')), resumesAt(entry))
-  assert.equal(savedEntry(manifest, 'A1').retryAfter, null)
+  assert.equal(savedEntry(manifest, 'A1').backoff.until, null)
 })
 
 test('start, stop and a driver that died: a hard end: kill, crash, reboot', async () => {
@@ -1448,7 +1448,24 @@ test('start, stop and a driver that died: pre-verify commands cut off', async ()
   const attempts = { implement: 1, fix: 0, verify: 0, brief: 0 }
   const commands = { stage: 'pre-verify', status: { kind: 'running', code: 'commands', sha: SHA, since: at(85) } }
   const { manifest, driver } = tickDriver(
-    { A1: { state: 'ready_claimed', pr: 11, claimedSha: SHA, attempts, preVerifyCleanup: SHA, ...commands } },
+    {
+      A1: {
+        pr: 11,
+        claim: {
+          sha: SHA,
+          at: null,
+          ciPendingSince: null,
+          outOfScope: [],
+          workflowFiles: [],
+          criteria: null,
+          commands: null,
+          results: null,
+        },
+        attempts,
+        commandsCleanup: SHA,
+        ...commands,
+      },
+    },
     { rules: [FETCH], routes: [LABEL_POST], runAgent: recordingAgent().runAgent },
   )
 
@@ -1459,20 +1476,23 @@ test('start, stop and a driver that died: pre-verify commands cut off', async ()
   await driver.start()
 
   assert.deepEqual([entry.stage, entry.status.kind, entry.status.code], ['pre-verify', 'waiting', 'slot'])
-  assert.equal(entry.preVerifyCleanup, SHA)
+  assert.equal(entry.commandsCleanup, SHA)
   assert.deepEqual(entry.attempts, attempts)
   assert.deepEqual(kindsSince(manifest), ['driver-start'])
 })
 
 test('start, stop and a driver that died: a merge asked for, the process died before the answer', async () => {
   const { A1 } = samplePrs()
-  const asked = {
-    ...A1,
-    held: null,
-    gate: { ...A1.gate, action: 'merge', code: 'merge', reasons: [] },
-    stage: 'merge',
-    status: { kind: 'running', code: 'merge', sha: SHA, since: at(85) },
-  }
+  // A1 as the step from version 3 makes it, with the merge asked for.
+  const asked = fromVersionThree(
+    {
+      ...A1,
+      gate: { ...A1.gate, action: 'merge', code: 'merge', reasons: [] },
+      stage: 'merge',
+      status: { kind: 'running', code: 'merge', sha: SHA, since: at(85) },
+    },
+    { id: 'A1' },
+  )
 
   const { manifest, driver, github } = tickDriver(
     { A1: asked, A3: { state: 'merged', pr: 13 } },

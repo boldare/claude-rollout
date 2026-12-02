@@ -664,11 +664,12 @@ test('prRows: the question only while the status asks one', () => {
   )
 })
 
+// The ledger has no version, so the steps make its runs from the events and stamp each note with the run that read it.
 function answeredRow(entry, events, driverRunning = true) {
   const runs = runsFromEvents(events, { driverRunning })
   const ledger = { prs: { A1: entry } }
 
-  return prRows(loadManifest(makeRollout()), ledger, [], runs)[0].answered
+  return prRows(loadManifest(makeRollout()), ledger, events, runs)[0].answered
 }
 
 function answeredEntry(state, note = {}) {
@@ -726,11 +727,11 @@ test("prRows: answered names the delegate when the delegate's answer applied", (
   assert.deepEqual(answeredRow(answeredEntry('needs_fix', { by: 'delegate' }), []), { at: at(10), by: 'delegate', run: null, role: null })
 })
 
-test('prRows: a stamped note names the run it went into, where the heuristic picks another', () => {
+test('prRows: a stamped note names the run it went into, where the step picks another', () => {
   const events = [start('A1', 'fix', 'A1-02-fix', 11), done('A1', 'fix', 'A1-02-fix', 12), start('A1', 'fix', 'A1-03-fix', 13)]
   const waits = { at: at(10), by: 'maintainer', run: null, role: null }
 
-  assert.equal(answeredRow(answeredEntry('fixing'), events), null, 'the heuristic takes the first run after the note, which ended')
+  assert.equal(answeredRow(answeredEntry('fixing'), events), null, 'the step takes the first run after the note, which ended')
   assert.deepEqual(answeredRow(answeredEntry('fixing', { run: 'A1-03-fix' }), events), { ...waits, run: 'A1-03-fix', role: 'fix' })
   assert.deepEqual(answeredRow(answeredEntry('fixing', { run: null }), events), waits)
   assert.equal(answeredRow(answeredEntry('verifying', { run: 'A1-02-fix' }), events), null)
@@ -836,7 +837,7 @@ test('prDetail on a ledger from before version 2: the runs from the events, answ
   })
 
   assert.deepEqual(detail('A2').answered, { at: at(10), by: 'maintainer', run: 'A2-02-fix', role: 'fix' })
-  assert.deepEqual(detail('A2').noteHistory, [note])
+  assert.deepEqual(detail('A2').noteHistory, [{ ...note, run: 'A2-02-fix' }])
   assert.deepEqual(detail('A3').waiting, {
     since: at(51),
     run: 'A3-03-fix',
@@ -1455,7 +1456,7 @@ test('status and card refuse a ledger a newer driver wrote, with the reason on s
     const result = cli(...args)
 
     assert.equal(result.status, 1, args[0])
-    assert.match(result.stderr, /^ledger\.json is version 99, written by a newer driver than this one \(version 3\)\./, args[0])
+    assert.match(result.stderr, /^ledger\.json is version 99, written by a newer driver than this one \(version 4\)\./, args[0])
   }
 
   assert.equal(readFileSync(file, 'utf8'), before)
@@ -1571,7 +1572,12 @@ test('card: every project criterion after the checklist, with evidence only for 
   assert.ok(card.stdout.includes(lines.join('\n')), card.stdout)
   assert.doesNotMatch(card.stdout, /grep finds none/)
 
-  const rechecked = cli('card', 'A1', '--dir', makeRollout({ prs: { A1: { ...samplePrs().A1, verdict: RECHECKED } } }))
+  const rechecked = cli(
+    'card',
+    'A1',
+    '--dir',
+    makeRollout({ prs: { A1: { ...samplePrs().A1, verdict: RECHECKED, verdicts: [RECHECKED] } } }),
+  )
 
   assert.equal(rechecked.status, 0, rechecked.stderr)
   assert.ok(rechecked.stdout.includes('  [fail] docs updated\n  re-check F1 [resolved]'), rechecked.stdout)
@@ -1840,7 +1846,9 @@ test("prDetail: a candidate notes the latest verdict's answer for the review's h
     { ...refuted, result: 'unanswered', evidence: '' },
   ]
 
-  assert.deepEqual(reviewNotes({ ...answered, verdict: { ...answered.verdict, external: others } }).slice(0, 2), [
+  const other = { ...answered.verdict, external: others }
+
+  assert.deepEqual(reviewNotes({ ...answered, verdict: other, verdicts: [other] }).slice(0, 2), [
     [42, 'X1 unverifiable'],
     [7, 'X2 unanswered'],
   ])
@@ -2213,12 +2221,11 @@ test('effects: with the driver stopped, the effect starts from the runs it will 
 })
 
 test('effects: a note on a PR the delegate works on answers the question, with the driver running or stopped', () => {
+  const asked = { kind: 'needs-decision', text: DECISION.question, evidence: DECISION.evidence, run: null, delegate: null }
   const delegating = {
-    state: 'blocked',
     pr: 13,
-    blocked: DECISION,
     stage: 'implement',
-    status: { kind: 'running', code: 'delegate', question: 'needs-decision', run: 'A3-01-delegate', since: at(5) },
+    status: { kind: 'running', code: 'delegate', question: 'needs-decision', asked, run: 'A3-01-delegate', since: at(5) },
     fix: null,
     hold: null,
   }

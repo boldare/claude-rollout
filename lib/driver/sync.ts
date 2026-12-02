@@ -147,7 +147,7 @@ export async function sync(context: SyncContext, pr: RunPr): Promise<void> {
     reopened(context, pr)
   }
 
-  if (entry.stage === 'merge' && entry.verified && githubPr.headRefOid !== entry.verified.sha) {
+  if (entry.stage === 'merge' && entry.verification && githubPr.headRefOid !== entry.verification.sha) {
     await headMoved(context, pr, githubPr.headRefOid)
   }
 }
@@ -167,7 +167,7 @@ async function merged(
     at: githubPr.mergedAt ?? now(),
     sha: null,
     from,
-    verified: byDriver || entry.verified?.sha === githubPr.headRefOid,
+    verified: byDriver || transitions.verificationOf(entry)?.sha === githubPr.headRefOid,
   }
 
   // Read before the stop: a stopped run ends on its own time, and its end
@@ -218,7 +218,7 @@ function closed({ ledger, say, now }: SyncContext, pr: RunPr, number: number): v
 // by the row of the status the reopen brings back.
 function reopened(context: SyncContext, pr: RunPr): void {
   const entry = context.ledger.prs[pr.id]
-  const note = entry.pendingNote
+  const note = entry.notes.queued
 
   transitions.toReopened(entry, context.now())
 
@@ -233,8 +233,9 @@ async function headMoved(context: SyncContext, pr: RunPr, head: string): Promise
   const { manifest, ledger, say } = context
   const entry = ledger.prs[pr.id]
   const facts = await context.collectFacts(manifest, pr, entry, ledger, { reads: context.reads() })
+  const verification = transitions.verificationOf(entry)
 
-  if (entry.verified && facts.pr?.headRefOid === head && facts.patchId === entry.verified.patchId) {
+  if (verification && facts.pr?.headRefOid === head && facts.patchId === verification.patchId) {
     transitions.headMovedSamePatch(entry, { sha: head, patchId: facts.patchId })
 
     const aligned = await context.worktree.alignWorktree(manifest, pr, head).catch(() => null)
@@ -266,7 +267,7 @@ export async function handleFeedback(context: SyncContext, pr: RunPr): Promise<v
     return
   }
 
-  const seen = new Set(entry.feedbackSeen ?? [])
+  const seen = new Set(entry.feedback.seen)
   const fresh = (await context.github.feedbackFor(manifest, number, { reads: context.reads() })).filter((item) => !seen.has(item.id))
 
   if (fresh.length === 0) {

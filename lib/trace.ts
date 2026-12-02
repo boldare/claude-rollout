@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto'
 import { TEXT_LIMITS, candidates, oneLine } from './review.ts'
 import { CANDIDATE_RESULTS, ROLES } from './state.ts'
+import { verificationOf } from './transitions.ts'
+import type { EntryView } from './transitions.ts'
 import type {
-  BudgetRole,
+  Approval,
   CandidateResult,
   Channel,
   CriterionLevel,
   CriterionResult,
   DeepReadonly,
-  GitHubLogin,
   IsoTime,
   Merged,
   MergePolicy,
@@ -16,8 +17,6 @@ import type {
   ReviewFinding,
   ReviewSeverity,
   Role,
-  Stage,
-  StatusKind,
   Trace,
   TraceApproval,
   TraceCost,
@@ -72,15 +71,10 @@ const MISSING_FIELDS = [
 ] as const
 
 const DENIED = 'left out because it holds a word of repo.denylist'
-const MERGED_BY: Record<Merged['by'], string> = { driver: 'by the driver', github: 'on GitHub' }
+const MERGED_BY: Record<NonNullable<Merged['by']>, string> = { driver: 'by the driver', github: 'on GitHub' }
 
 type CutField = (typeof CUT_FIELDS)[number]
 type Cut = Record<CutField, number>
-
-interface StoredStatus {
-  kind: StatusKind
-  code: string
-}
 
 interface StoredCriterion {
   id: string
@@ -118,45 +112,14 @@ interface Answered {
   answer: StoredAnswer
 }
 
-interface StoredReview {
-  sha: string
-  run?: number | null
-  reusedFrom?: string | null
-  skipped?: string | null
-  findings?: ReviewFinding[] | null
-}
-
-interface StoredApproval {
-  sha: string
-  at: IsoTime
-  patchId?: string | null
-  channel?: Channel | null
-  by?: GitHubLogin | null
-  review?: number | null
-}
-
 export interface TraceManifest {
   repo: { base: string; denylist: string[] }
   policy: { merge: MergePolicy; approval: Channel }
   gates: { verify: { externalFindings?: { minSeverity: ReviewSeverity } | null } }
 }
 
-// What the builder reads of an entry. Older entries lack the newer members. Only lib/transitions.ts writes an entry.
-export type TraceEntry = DeepReadonly<{
-  stage: Stage
-  status?: StoredStatus | null
-  attempts?: Partial<Record<BudgetRole, number>> | null
-  pr?: number | null
-  author?: GitHubLogin | null
-  claimedSha?: string | null
-  costUsd?: number | null
-  verified?: { sha: string; patchId?: string | null; at: IsoTime } | null
-  verdict?: StoredVerdict | null
-  verdicts?: StoredVerdict[] | null
-  review?: StoredReview | null
-  approved?: StoredApproval | null
-  merged?: Pick<Merged, 'by' | 'at' | 'sha'> | null
-}>
+// What the builder reads of an entry. Only lib/transitions.ts writes an entry.
+export type TraceEntry = EntryView
 
 // One record of ledger.runs.
 export interface TraceRunInput {
@@ -321,24 +284,17 @@ function costOf(entry: TraceEntry, runs: Item<TraceRun>[]): TraceCost {
 }
 
 function verifiedOf(entry: TraceEntry): TraceVerified | null {
-  const { verified } = entry
+  const verification = verificationOf(entry)
 
-  if (!verified) {
+  if (!verification) {
     return null
   }
 
-  return { sha: commit(verified.sha), patch_id: verified.patchId ?? null, at: verified.at }
+  return { sha: commit(verification.sha), patch_id: verification.patchId ?? null, at: verification.at }
 }
 
-// A ledger from before the history holds only the last verdict.
 function keptVerdicts(entry: TraceEntry): StoredVerdict[] {
-  const verdicts = entry.verdicts ?? []
-
-  if (verdicts.length > 0) {
-    return verdicts.slice(-KEPT_VERDICTS)
-  }
-
-  return entry.verdict ? [entry.verdict] : []
+  return (entry.verdicts ?? []).slice(-KEPT_VERDICTS)
 }
 
 function fromReviewOf(fromReview: string | null | undefined): boolean | null {
@@ -382,7 +338,7 @@ function reviewOf(manifest: TraceManifest, entry: TraceEntry): Item<TraceReview 
   const settings = manifest.gates.verify.externalFindings
   const { review } = entry
 
-  if (!settings || !review || review.sha !== entry.claimedSha) {
+  if (!settings || !review || review.sha !== entry.claim?.sha) {
     return { value: null, lines: [] }
   }
 
@@ -449,24 +405,22 @@ function findingsOf(verdicts: StoredVerdict[], denylist: string[]): Item<TraceRe
   return [...byKey].map(([key, answers]) => findingItem(key, answers, verdicts, denylist))
 }
 
-function approvalLines(approved: StoredApproval, by: Screened): TraceMissing[] {
+function approvalLines(approved: DeepReadonly<Approval>, by: Screened): TraceMissing[] {
   const lines = deniedLines([['approval.by', by]])
 
   if (!by.denied && by.text === null) {
     lines.push({ field: 'approval.by', reason: 'the approval holds no login' })
   }
 
-  if (approved.review === undefined && approved.channel === 'github') {
+  if (approved.channel === 'github' && typeof approved.review !== 'number') {
     lines.push({ field: 'approval.github_review', reason: 'the driver keeps no id of a review it read on GitHub' })
-  } else if (approved.review === undefined) {
-    lines.push({ field: 'approval.github_review', reason: 'the approval was recorded before the driver stored its GitHub review' })
   }
 
   return lines
 }
 
 function approvalOf(entry: TraceEntry, denylist: string[]): Item<TraceApproval | null> {
-  const { approved } = entry
+  const approved = entry.approval
 
   if (!approved) {
     return { value: null, lines: [] }
@@ -487,10 +441,11 @@ function approvalOf(entry: TraceEntry, denylist: string[]): Item<TraceApproval |
   }
 }
 
+// A merge an older driver recorded with only its commit has no time and no actor, so it gets no block.
 function mergedOf(entry: TraceEntry): TraceMerged | null {
-  const { merged } = entry
+  const merged = entry.stage === 'merged' ? entry.merged : null
 
-  if (!merged) {
+  if (!merged?.by || !merged.at) {
     return null
   }
 
@@ -507,7 +462,7 @@ function partsOf(manifest: TraceManifest, id: string, entry: TraceEntry, runs: R
     pr: prOf(manifest, id, entry),
     policy: { merge: manifest.policy.merge, approval: manifest.policy.approval },
     place: { stage: entry.stage, status: entry.status?.kind ?? null, code: entry.status?.code ?? null },
-    head: commit(entry.claimedSha),
+    head: commit(entry.claim?.sha),
     attempts: attemptsOf(entry),
     runs: runItems,
     cost: costOf(entry, runItems),

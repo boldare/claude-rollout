@@ -2,17 +2,38 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   approvalChannel,
-  approveRefusal,
+  approveRefusal as approveRefusalOf,
   codeScanningFindings,
-  currentGate,
+  currentGate as currentGateOf,
   GATE_CODES,
-  githubApproval,
+  githubApproval as githubApprovalOf,
   highestBump,
-  judge,
+  judge as judgeOf,
   outOfScope,
   policyViolations,
   undeclaredOutOfScope,
 } from '../lib/judge.mjs'
+import { strictEntry } from './strict-entry.mjs'
+
+// The judge gets every entry wrapped, so a read of a version 3 name throws.
+function judge(manifest, pr, entry, read) {
+  return judgeOf(manifest, pr, strictEntry(entry), read)
+}
+
+function currentGate(entry) {
+  return currentGateOf(strictEntry(entry))
+}
+
+function githubApproval(manifest, entry, read) {
+  return githubApprovalOf(manifest, strictEntry(entry), read)
+}
+
+function approveRefusal(manifest, entry) {
+  return approveRefusalOf(manifest, strictEntry(entry))
+}
+
+// A PR on merge, as the gate judges it.
+const MERGE = { stage: 'merge', status: { kind: 'waiting', code: 'gate-pending', since: '2026-09-27T09:00:00Z' } }
 
 const manifest = {
   label: 'rollout:demo',
@@ -60,7 +81,7 @@ function facts(overrides = {}) {
   }
 }
 
-const verifiedAndApproved = { verified: { sha: 'abc1234def', patchId: PATCH }, approved: { patchId: PATCH } }
+const verifiedAndApproved = { ...MERGE, verification: { sha: 'abc1234def', patchId: PATCH }, approval: { patchId: PATCH } }
 
 function assertVerdict(verdict, action, code, message) {
   assert.equal(verdict.action, action, message)
@@ -72,7 +93,7 @@ test('merges when everything holds', () => {
 })
 
 test('waits for approval bound to the current patch', () => {
-  const stale = { verified: { patchId: PATCH }, approved: { patchId: 'older' } }
+  const stale = { ...MERGE, verification: { patchId: PATCH }, approval: { patchId: 'older' } }
   const verdict = judge(manifest, pr, stale, facts())
   assertVerdict(verdict, 'wait', 'awaiting-inbox-approval')
   assert.match(verdict.reasons.join(), /approval/)
@@ -80,7 +101,7 @@ test('waits for approval bound to the current patch', () => {
 
 test('merges without approval when policy is auto', () => {
   const auto = { ...manifest, policy: { ...manifest.policy, merge: 'auto' } }
-  assertVerdict(judge(auto, pr, { verified: { patchId: PATCH } }, facts()), 'merge', 'merge')
+  assertVerdict(judge(auto, pr, { ...MERGE, verification: { patchId: PATCH } }, facts()), 'merge', 'merge')
 })
 
 test('never merges the release PR', () => {
@@ -89,7 +110,7 @@ test('never merges the release PR', () => {
 })
 
 test('waits when verification belongs to another patch', () => {
-  const verdict = judge(manifest, pr, { verified: { patchId: 'other' }, approved: { patchId: PATCH } }, facts())
+  const verdict = judge(manifest, pr, { ...MERGE, verification: { patchId: 'other' }, approval: { patchId: PATCH } }, facts())
   assertVerdict(verdict, 'wait', 'not-verified')
   assert.match(verdict.reasons.join(), /not verified/)
 })
@@ -312,7 +333,11 @@ test('undeclaredOutOfScope: a file out of scope stays unless deviations name its
 
 const GM = { ...manifest, policy: { ...manifest.policy, approval: 'github' }, repo: { ...manifest.repo, maintainers: ['maint'] } }
 const botFacts = (reviews, overrides = {}) => facts({ pr: { ...facts().pr, author: 'bot' }, reviews, ...overrides })
-const onVerified = { verified: { sha: 'abc1234def', patchId: PATCH, at: '2026-09-27T09:00:00Z' }, patchSince: '2026-09-27T09:00:00Z' }
+const onVerified = {
+  ...MERGE,
+  verification: { sha: 'abc1234def', patchId: PATCH, at: '2026-09-27T09:00:00Z' },
+  patch: { id: PATCH, since: '2026-09-27T09:00:00Z' },
+}
 
 test('github approval: a maintainer review given after the patch appeared merges', () => {
   const reviews = [{ user: 'maint', state: 'APPROVED', commit: 'rebased999', at: '2026-09-27T10:00:00Z' }]
@@ -339,12 +364,12 @@ test('github approval: none, stale, non-maintainer or changes requested waits', 
 })
 
 test('github approval: an inbox approval does not replace a GitHub review for agent PRs', () => {
-  assertVerdict(judge(GM, pr, { ...onVerified, approved: { patchId: PATCH } }, botFacts([])), 'wait', 'awaiting-github-review')
+  assertVerdict(judge(GM, pr, { ...onVerified, approval: { patchId: PATCH } }, botFacts([])), 'wait', 'awaiting-github-review')
 })
 
 test('github approval: maintainer-authored PRs fall back to rollout approve', () => {
   const own = facts({ pr: { ...facts().pr, author: 'maint' }, reviews: [] })
-  assertVerdict(judge(GM, pr, { ...onVerified, approved: { patchId: PATCH } }, own), 'merge', 'merge')
+  assertVerdict(judge(GM, pr, { ...onVerified, approval: { patchId: PATCH } }, own), 'merge', 'merge')
   assertVerdict(judge(GM, pr, onVerified, own), 'wait', 'awaiting-inbox-approval')
 })
 
@@ -390,7 +415,7 @@ test('without a bypass, a merge waits while GitHub reports BLOCKED', () => {
 
 test('with a bypass (maintainer-authored PR), BLOCKED is expected and merges', () => {
   const own = facts({ pr: { ...facts().pr, author: 'maint', mergeStateStatus: 'BLOCKED' }, reviews: [] })
-  const verdict = judge({ ...GM, repo: { ...GM.repo, merge: { admin: 'auto' } } }, pr, { ...onVerified, approved: { patchId: PATCH } }, own)
+  const verdict = judge({ ...GM, repo: { ...GM.repo, merge: { admin: 'auto' } } }, pr, { ...onVerified, approval: { patchId: PATCH } }, own)
   assertVerdict(verdict, 'merge', 'merge')
 })
 
@@ -462,11 +487,11 @@ test('approveRefusal: manual and auto refuse, and so does a PR approved on GitHu
 })
 
 test('a record of a GitHub approval never passes for rollout approve', () => {
-  const verdict = judge(manifest, pr, { ...onVerified, approved: { patchId: PATCH, channel: 'github' } }, facts())
+  const verdict = judge(manifest, pr, { ...onVerified, approval: { patchId: PATCH, channel: 'github' } }, facts())
 
   assertVerdict(verdict, 'wait', 'awaiting-inbox-approval')
   assert.match(verdict.reasons.join(), /rollout approve/)
-  assertVerdict(judge(manifest, pr, { ...onVerified, approved: { patchId: PATCH, channel: 'inbox' } }, facts()), 'merge', 'merge')
+  assertVerdict(judge(manifest, pr, { ...onVerified, approval: { patchId: PATCH, channel: 'inbox' } }, facts()), 'merge', 'merge')
 })
 
 const withScanning = (codeScanning) => ({
@@ -608,14 +633,14 @@ test('currentGate: the verdict counts only while the PR is verified and the gate
   const entry = {
     stage: 'merge',
     status: { kind: 'waiting', code: 'gate-pending', since: '2026-01-01T10:00:00.000Z' },
-    verified: { at: '2026-01-01T10:00:00.000Z' },
+    verification: { at: '2026-01-01T10:00:00.000Z' },
     gate,
   }
 
   assert.equal(currentGate(entry), gate)
-  assert.deepEqual(currentGate({ ...entry, gate: { ...gate, at: entry.verified.at } }), { ...gate, at: entry.verified.at })
-  assert.equal(currentGate({ ...entry, verified: { at: '2026-01-01T11:00:00.000Z' } }), null)
-  assert.equal(currentGate({ ...entry, stage: 'implement', status: { kind: 'waiting', code: 'slot', since: entry.verified.at } }), null)
+  assert.deepEqual(currentGate({ ...entry, gate: { ...gate, at: entry.verification.at } }), { ...gate, at: entry.verification.at })
+  assert.equal(currentGate({ ...entry, verification: { at: '2026-01-01T11:00:00.000Z' } }), null)
+  assert.equal(currentGate({ ...entry, stage: 'implement', status: { kind: 'waiting', code: 'slot', since: entry.verification.at } }), null)
   assert.equal(currentGate({ ...entry, gate: null }), null)
 })
 
@@ -697,7 +722,7 @@ test('judge: every gate code, each with its action', () => {
     ['wrong-head', 'block', judge(manifest, pr, verifiedAndApproved, withPr({ headRefName: 'other' }))],
     ['missing-label', 'block', judge(manifest, pr, verifiedAndApproved, withPr({ labels: [] }))],
     ['deps-pending', 'wait', judge(manifest, pr, verifiedAndApproved, facts({ depsPending: ['A6'] }))],
-    ['not-verified', 'wait', judge(manifest, pr, { ...verifiedAndApproved, verified: { patchId: 'other' } }, facts())],
+    ['not-verified', 'wait', judge(manifest, pr, { ...verifiedAndApproved, verification: { patchId: 'other' } }, facts())],
     ['awaiting-github-review', 'wait', judge(GM, pr, onVerified, botFacts([]))],
     ['stale-github-review', 'wait', judge(GM, pr, onVerified, botFacts([STALE_APPROVAL]))],
     ['changes-requested', 'wait', judge(GM, pr, onVerified, botFacts([APPROVAL, CHANGES_REQUESTED]))],

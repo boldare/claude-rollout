@@ -1,6 +1,6 @@
 import * as transitions from '../transitions.ts'
 import type { EntryView, StoredRun } from '../transitions.ts'
-import type { Head, Hold, IsoTime, OpenStage, RunRecord, WaitingOf } from '../state.ts'
+import type { Head, Hold, IsoTime, RunRecord, WaitingOf } from '../state.ts'
 import { traceBody, traceDigest, traceOf } from '../trace.ts'
 import type { TraceManifest } from '../trace.ts'
 import { checkClaim } from './claims.ts'
@@ -231,7 +231,7 @@ export function delegateAllowed(manifest: Pick<LoopManifest, 'policy'>, entry: E
 
   const hash = questionHash({ kind: question.kind, question: question.text })
 
-  return policy.kinds.includes(question.kind) && !entry.pendingNote && hash !== entry.delegate.lastQuestion
+  return policy.kinds.includes(question.kind) && !entry.notes.queued && hash !== entry.delegate.lastQuestion
 }
 
 // A question the delegate takes notifies once, through its answer or escalation.
@@ -354,7 +354,7 @@ function askDelegate(context: LoopContext, pr: LoopPr, entry: LoopEntry): void {
 function briefAhead(context: LoopContext, pr: LoopPr, entry: LoopEntry): boolean {
   const heads = context.github.unmergedHeads(pr, context.ledger)
 
-  return heads !== null && heads.length > 0 && headsKey(heads) !== entry.previewConflict
+  return heads !== null && heads.length > 0 && headsKey(heads) !== entry.brief.previewConflict
 }
 
 // The dependencies a PR waits for. Ones outside this run (--only) merge only on GitHub.
@@ -381,7 +381,7 @@ function pendingStatus(context: LoopContext, pr: LoopPr, entry: LoopEntry, depsR
 function briefWait(context: LoopContext, pr: LoopPr, entry: LoopEntry, depsReady: boolean): BriefWait {
   const heads = context.github.unmergedHeads(pr, context.ledger)
 
-  if (heads && heads.length > 0 && headsKey(heads) === entry.previewConflict) {
+  if (heads && heads.length > 0 && headsKey(heads) === entry.brief.previewConflict) {
     return { kind: 'waiting', code: 'dependencies-merge', heads }
   }
 
@@ -398,7 +398,9 @@ function idleStatus(context: LoopContext, pr: LoopPr, entry: LoopEntry, depsRead
   }
 
   // A cut-off run or an owed fix is never on merged.
-  transitions.setStatus(entry, entry.stage as OpenStage, SLOT, now())
+  if (entry.stage !== 'merged') {
+    transitions.setStatus(entry, entry.stage, SLOT, now())
+  }
 }
 
 // A PR that waits to start: on brief, or on implement with no fix owed.
@@ -451,9 +453,9 @@ async function resume(context: LoopContext, pr: LoopPr, entry: LoopEntry, depsRe
   const { runContext, claimContext, now } = context
 
   // A parked READY report needs GitHub again, not a slot or an agent.
-  if (entry.reportUnchecked && entry.ready) {
+  if (entry.reportUnchecked && entry.report) {
     transitions.setStatus(entry, 'pre-verify', { kind: 'waiting', code: 'github' }, now())
-    await claimReport(runContext, pr, entry, entry.ready)
+    await claimReport(runContext, pr, entry, entry.report)
     return
   }
 
@@ -462,10 +464,10 @@ async function resume(context: LoopContext, pr: LoopPr, entry: LoopEntry, depsRe
     return
   }
 
-  if (entry.stage === 'verify' && entry.claimedSha) {
+  if (entry.stage === 'verify' && entry.claim?.sha) {
     transitions.verifyAgain(entry, now())
     await checkClaim(claimContext, pr)
-  } else if (entry.implementCutOff && !entry.sessionId) {
+  } else if (entry.stage === 'implement' && entry.fix?.firstRun && !entry.session?.id) {
     launch(runContext, pr, 'implement')
   } else {
     launch(runContext, pr, 'fix', {
@@ -488,12 +490,12 @@ export async function advance(context: LoopContext, pr: LoopPr): Promise<void> {
     return
   }
 
-  if (entry.retryAfter && Date.now() < Date.parse(entry.retryAfter)) {
+  if (entry.backoff.until && Date.now() < Date.parse(entry.backoff.until)) {
     transitions.backOffStatus(entry, now())
     return
   }
 
-  if (entry.preVerifyCleanup) {
+  if (entry.commandsCleanup) {
     await owedCleanup(runContext, pr, entry)
   }
 
@@ -506,9 +508,9 @@ export async function advance(context: LoopContext, pr: LoopPr): Promise<void> {
     startRun(context, pr, entry, depsReady)
   } else if (resumes(entry)) {
     await resume(context, pr, entry, depsReady)
-  } else if (owesFix(entry)) {
+  } else if (entry.stage === 'implement' && entry.fix && owesFix(entry)) {
     if (context.slots() && (entry.pr || depsReady)) {
-      launch(runContext, pr, 'fix', { reason: entry.fixReason, note: entry.fixNote })
+      launch(runContext, pr, 'fix', { reason: entry.fix.text, note: entry.fix.note })
     } else {
       idleStatus(context, pr, entry, depsReady)
     }
@@ -744,7 +746,7 @@ async function syncStageLabels(context: LoopContext, pr: LoopPr): Promise<void> 
   const { manifest, ledger } = context
   const entry = ledger.prs[pr.id]
   const wanted = context.stageLabels(entry)
-  const changes = context.labelChanges(entry.stageLabels ?? [], wanted)
+  const changes = context.labelChanges(entry.labels.set, wanted)
 
   if (!entry.pr || (changes.add.length === 0 && changes.remove.length === 0)) {
     return

@@ -43,6 +43,16 @@ function written(entry) {
   return { hold: null, ...entry }
 }
 
+// A claim of the head with nothing the claim check read yet.
+function claimOf(sha) {
+  return { sha, at: null, ciPendingSince: null, outOfScope: [], workflowFiles: [], criteria: null, commands: null, results: null }
+}
+
+// A merge an older driver recorded with only its commit.
+function mergedAs(sha) {
+  return { by: null, at: null, sha, from: null, verified: null }
+}
+
 function manifestPr(id) {
   return {
     id,
@@ -72,7 +82,7 @@ function everyStatusRollout() {
     prs[`P${String(index + 1).padStart(2, '0')}`] = pairEntry(pair, index)
   })
 
-  prs.M1 = written({ stage: 'merged', status: null, pr: 200, mergeSha: 'feedface00' })
+  prs.M1 = written({ stage: 'merged', status: null, pr: 200, merged: mergedAs('feedface00') })
   prs.H1 = written({ stage: 'implement', status: sampleStatus('running', 'implement'), pr: 201, hold: HOLD })
 
   return rolloutWith(prs)
@@ -266,31 +276,29 @@ function printedLines(output, id) {
 }
 
 function commandRollout() {
-  const fix = { reason: 'verifier-findings', note: '<findings>', since: at(50) }
-  const verified = { sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', patchId: 'patch-c6', at: at(80) }
+  const fix = { reason: 'verifier-findings', text: 'verifier findings', note: '<findings>', since: at(50), firstRun: false }
+  const verified = { sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', at: at(80), patchId: 'patch-c6', run: null }
 
   return rolloutWith({
-    C1: written({ stage: 'implement', status: sampleStatus('needs-you', 'decision'), pr: 101, sessionId: 'session-1' }),
-    C2: written({ stage: 'implement', status: sampleStatus('needs-you', 'obstacle'), pr: 102, sessionId: 'session-2' }),
+    C1: written({ stage: 'implement', status: sampleStatus('needs-you', 'decision'), pr: 101, session: { id: 'session-1', costUsd: 0 } }),
+    C2: written({ stage: 'implement', status: sampleStatus('needs-you', 'obstacle'), pr: 102, session: { id: 'session-2', costUsd: 0 } }),
     C3: written({
       stage: 'implement',
       status: sampleStatus('waiting', 'slot'),
       pr: 103,
       fix,
-      fixReason: 'verifier findings',
-      fixNote: '<findings>',
     }),
     C4: written({ stage: 'implement', status: sampleStatus('running', 'implement'), pr: 104 }),
-    C5: written({ stage: 'verify', status: sampleStatus('needs-you', 'dispute'), pr: 105, claimedSha: verified.sha }),
+    C5: written({ stage: 'verify', status: sampleStatus('needs-you', 'dispute'), pr: 105, claim: claimOf(verified.sha) }),
     C6: written({
       stage: 'merge',
       status: sampleStatus('needs-you', 'approve'),
       pr: 106,
-      claimedSha: verified.sha,
-      verified,
-      approved: { ...verified, at: at(81), channel: 'inbox' },
+      claim: claimOf(verified.sha),
+      verification: verified,
+      approval: { sha: verified.sha, at: at(81), patchId: verified.patchId, channel: 'inbox', by: null, review: null, reviewError: null },
     }),
-    C7: written({ stage: 'merged', status: null, pr: 107, mergeSha: 'feedface00' }),
+    C7: written({ stage: 'merged', status: null, pr: 107, merged: mergedAs('feedface00') }),
   })
 }
 
@@ -587,11 +595,11 @@ test('parity: the approved by line reads the same in rollout card and on the PR 
   }
 
   const prs = {
-    T1: written({ stage: 'merge', status: delay, pr: 101, approved: { ...approved, review: 7700112233 } }),
-    T2: written({ stage: 'merge', status: delay, pr: 102, approved: { ...approved, reviewError: refusal } }),
-    T3: written({ stage: 'merge', status: delay, pr: 103, approved }),
-    T4: written({ stage: 'merge', status: delay, pr: 104, approved: { ...approved, channel: 'github', by: 'octocat', review: undefined } }),
-    T5: written({ stage: 'merge', status: sampleStatus('needs-you', 'approve'), pr: 105, approved: null }),
+    T1: written({ stage: 'merge', status: delay, pr: 101, approval: { ...approved, review: 7700112233 } }),
+    T2: written({ stage: 'merge', status: delay, pr: 102, approval: { ...approved, reviewError: refusal } }),
+    T3: written({ stage: 'merge', status: delay, pr: 103, approval: approved }),
+    T4: written({ stage: 'merge', status: delay, pr: 104, approval: { ...approved, channel: 'github', by: 'octocat' } }),
+    T5: written({ stage: 'merge', status: sampleStatus('needs-you', 'approve'), pr: 105, approval: null }),
   }
 
   const lines = {
@@ -626,7 +634,7 @@ function pageHeader(dir, id) {
 test('parity: the review marker reads the same in rollout status, rollout card, on the board and in the PR page header', () => {
   const [, high] = sampleReview().findings
   const verified = samplePrs().A1.verified
-  const reviewed = { claimedSha: verified.sha, verified, review: laterReview() }
+  const reviewed = { claim: claimOf(verified.sha), verification: { ...verified, run: null }, review: laterReview() }
   const approve = sampleStatus('needs-you', 'approve')
   const prs = {
     A1: written({ stage: 'merge', status: sampleStatus('waiting', 'held'), pr: 101, hold: HOLD, ...reviewed }),

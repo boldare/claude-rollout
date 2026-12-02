@@ -82,7 +82,7 @@ const MUTATIONS = [
     id: 'merge-not-recorded',
     file: 'lib/driver/gate.ts',
     find: [
-      "  transitions.toMerged(entry, { mergeSha, merged: { by: 'driver', at, sha: mergeSha, from: 'merge', verified: true } })",
+      "  transitions.toMerged(entry, { merged: { by: 'driver', at, sha: mergeSha, from: 'merge', verified: true } })",
       '  ledger.data.lastMerge = { id: pr.id, sha: mergeSha, at }',
       '',
     ].join('\n'),
@@ -106,7 +106,7 @@ const MUTATIONS = [
   {
     id: 'moved-head-keeps-verification',
     file: 'lib/driver/sync.ts',
-    find: "if (entry.stage === 'merge' && entry.verified && githubPr.headRefOid !== entry.verified.sha) {",
+    find: "if (entry.stage === 'merge' && entry.verification && githubPr.headRefOid !== entry.verification.sha) {",
     replace: 'if (false) {',
     tests: ['test/driver-claims.test.mjs'],
   },
@@ -155,7 +155,7 @@ const MUTATIONS = [
   {
     id: 'feedback-does-not-hold-merge',
     file: 'lib/driver/gate.ts',
-    find: ' && !entry.feedbackWaiting',
+    find: ' && !entry.feedback.waiting',
     replace: '',
     tests: ['test/driver-gate.test.mjs'],
   },

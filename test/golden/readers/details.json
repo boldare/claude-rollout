@@ -1402,6 +1402,7 @@
         "by": "maintainer",
         "kind": "needs-decision",
         "question": "Keep the v1 endpoint?",
+        "run": "I02-02-fix",
         "text": "Keep the v1 endpoint behind a flag."
       }
     ],
