@@ -7,9 +7,10 @@ import { fromVersionThree, MIGRATIONS } from '../lib/migrations.ts'
 import { prRows, readEvents, runsOf } from '../lib/view.mjs'
 import { at } from './fixtures.mjs'
 import { NOW, OLDER_NOTE, VERSION_THREE_FIELDS, versionThreeLedger, versionThreeRollout } from './version-three-ledgers.mjs'
+import { checkShape } from './version-four-shape.mjs'
 
 // The step from a stored version 3 entry to version 4. Each rule has a test whose input differs from the fresh
-// default, so a step without the rule fails it. Nothing runs the step yet.
+// default, so a step without the rule fails it.
 
 const MODULE = new URL('../lib/migrations.ts', import.meta.url)
 const GOLDEN = new URL('golden/', import.meta.url)
@@ -27,68 +28,6 @@ const STATUSES = {
 
 const OPEN_STAGES = ['brief', 'implement', 'pre-verify', 'verify', 'merge']
 const NUMBERED = ['pre-verify', 'verify', 'merge']
-
-const BASE = [
-  'stage',
-  'attempts',
-  'refunds',
-  'backoff',
-  'tickErrors',
-  'hold',
-  'costUsd',
-  'lastError',
-  'modelRaised',
-  'notified',
-  'notes',
-  'delegate',
-  'verdicts',
-  'commandsCleanup',
-  'brief',
-  'author',
-  'labels',
-  'feedback',
-  'review',
-  'reviewMemory',
-  'trace',
-  'session',
-  'report',
-  'reportUnchecked',
-  'findings',
-  'patch',
-  'approval',
-  'gate',
-  'claim',
-]
-
-const OWN = {
-  brief: ['answers', 'previewConflict'],
-  implement: ['fix'],
-  'pre-verify': [],
-  verify: [],
-  merge: ['verification'],
-  merged: ['verification', 'merged'],
-}
-
-const GROUPS = {
-  notified: ['gateChecks', 'codeScanningUnavailable', 'codeScanningWait', 'approval', 'githubBlocked', 'ready', 'wouldMerge'],
-  backoff: ['failures', 'until'],
-  notes: ['queued', 'records'],
-  delegate: ['runs', 'lastQuestion', 'limitNotified', 'answers'],
-  brief: ['scope', 'heads'],
-  labels: ['set', 'error'],
-  feedback: ['seen', 'inFix', 'handled', 'waiting'],
-  session: ['id', 'costUsd'],
-  patch: ['id', 'since'],
-  approval: ['sha', 'at', 'patchId', 'channel', 'by', 'review', 'reviewError'],
-  gate: ['action', 'code', 'reasons', 'mergeState', 'sha', 'at', 'after'],
-  claim: ['sha', 'at', 'ciPendingSince', 'outOfScope', 'workflowFiles', 'criteria', 'commands', 'results'],
-  verification: ['sha', 'at', 'patchId', 'run'],
-  merged: ['by', 'at', 'sha', 'from', 'verified'],
-  fix: ['reason', 'text', 'note', 'since', 'firstRun'],
-}
-
-const NOTE_RECORD = ['at', 'by', 'channel', 'text', 'answers', 'run']
-const GAINED = { delegate: ['asked'], dispute: ['run', 'note'], 'attempts-exhausted': ['run'], errors: ['run'], closed: ['from'] }
 
 const QUESTION = { kind: 'needs-decision', text: 'Which client?', evidence: 'Both exist.', run: 'A1-01-implement', delegate: null }
 
@@ -126,48 +65,11 @@ function objectsOf(value, found = new Set()) {
   return found
 }
 
-function checkGained(status, label) {
-  if (!status) {
-    return
-  }
-
-  for (const member of GAINED[status.code] ?? []) {
-    assert.ok(Object.hasOwn(status, member), `${label}: ${status.code} has ${member}`)
-  }
-
-  if (status.code === 'closed' && status.from) {
-    checkGained(status.from, `${label}, from`)
-  }
-}
-
-function checkPr(result, label) {
-  if (result.stage === 'brief') {
-    assert.equal(result.pr, null, label)
-  } else if (result.stage === 'verify' || result.stage === 'merge') {
-    assert.equal(typeof result.pr, 'number', label)
-  } else if (result.stage === 'pre-verify') {
-    assert.ok(typeof result.pr === 'number' || (result.pr === null && result.reportUnchecked), label)
-  }
-}
-
 function checkMembers(input, result, label) {
   assert.equal(result.stage, input.stage, label)
   assert.equal(result.status?.kind ?? null, input.status?.kind ?? null, label)
   assert.equal(result.status?.code ?? null, input.status?.code ?? null, label)
-  assert.deepEqual(Object.keys(result), [...BASE, 'status', 'pr', ...OWN[input.stage]], label)
-
-  for (const [group, members] of Object.entries(GROUPS)) {
-    if (result[group] !== null && result[group] !== undefined) {
-      assert.deepEqual(Object.keys(result[group]), members, `${label}: ${group}`)
-    }
-  }
-
-  for (const record of result.notes.records) {
-    assert.deepEqual(Object.keys(record), NOTE_RECORD, `${label}: a note record`)
-  }
-
-  checkGained(result.status, label)
-  checkPr(result, label)
+  checkShape(result, label, { ordered: true })
 }
 
 function ledgers() {
@@ -448,11 +350,17 @@ test('fromVersionThree: commandsCleanup takes preVerifyCleanup, and null when it
   assert.equal(step(stored('pre-verify')).commandsCleanup, null)
 })
 
-test('fromVersionThree: brief takes briefScope and briefHeads', () => {
+test('fromVersionThree: brief takes briefScope, briefHeads, briefDrift, briefAnswers and previewConflict on every stage', () => {
   const heads = [{ id: 'A0', sha: SHA, patchId: 'patch-a0' }]
+  const drift = [{ id: 'A0', sha: OTHER_SHA }]
+  const answers = [{ question: 'Which order?', answer: 'The old one.' }]
+  const fields = { briefScope: ['src/**'], briefHeads: heads, briefDrift: drift, briefAnswers: answers, previewConflict: `A0@${SHA}` }
 
-  assert.deepEqual(step(stored('implement', { briefScope: ['src/**'], briefHeads: heads })).brief, { scope: ['src/**'], heads })
-  assert.deepEqual(step(stored('implement')).brief, { scope: [], heads: [] })
+  for (const stage of [...OPEN_STAGES, 'merged']) {
+    assert.deepEqual(step(stored(stage, fields)).brief, { scope: ['src/**'], heads, drift, answers, previewConflict: `A0@${SHA}` }, stage)
+
+    assert.deepEqual(step(stored(stage)).brief, { scope: [], heads: [], drift: [], answers: [], previewConflict: null }, stage)
+  }
 })
 
 test('fromVersionThree: author takes author, and null when it is missing', () => {
@@ -617,16 +525,24 @@ test('fromVersionThree: claim takes the claimed head and what the claim check ke
   assert.equal(step(stored('verify')).claim, null)
 })
 
-test('fromVersionThree: answers on brief takes briefAnswers, and nothing when they are missing', () => {
+test('fromVersionThree: the drift, the answers and the preview conflict stay on every stage, and a brief entry owns nothing', () => {
   const briefAnswers = [{ question: 'Which order?', answer: 'The old one.' }]
+  const fields = { briefAnswers, previewConflict: `A0@${SHA}`, briefDrift: [{ id: 'A0', sha: SHA }] }
 
-  assert.deepEqual(step(stored('brief', { briefAnswers })).answers, briefAnswers)
-  assert.deepEqual(step(stored('brief')).answers, [])
+  for (const stage of [...OPEN_STAGES, 'merged']) {
+    const result = step(stored(stage, fields))
+
+    assert.deepEqual(result.brief.answers, briefAnswers, stage)
+    assert.equal(result.brief.previewConflict, `A0@${SHA}`, stage)
+    assert.deepEqual(result.brief.drift, [{ id: 'A0', sha: SHA }], stage)
+    assert.equal(Object.hasOwn(result, 'answers'), false, stage)
+    assert.equal(Object.hasOwn(result, 'previewConflict'), false, stage)
+  }
 })
 
-test('fromVersionThree: previewConflict on brief takes previewConflict, and null when it is missing', () => {
-  assert.equal(step(stored('brief', { previewConflict: `A0@${SHA}` })).previewConflict, `A0@${SHA}`)
-  assert.equal(step(stored('brief')).previewConflict, null)
+test('fromVersionThree: a brief entry keeps a stored PR number, and one with none has null', () => {
+  assert.equal(step(stored('brief', { pr: 7 })).pr, 7)
+  assert.equal(step(stored('brief')).pr, null)
 })
 
 test('fromVersionThree: fix on implement is null without a stored fix', () => {
@@ -805,12 +721,11 @@ function textOf(result) {
   return JSON.stringify(result)
 }
 
-test('fromVersionThree: drops verdict once verdicts holds the history, and briefAt, briefDrift and claimPatchId', () => {
+test('fromVersionThree: drops verdict once verdicts holds the history, and briefAt and claimPatchId', () => {
   const fields = {
     verdict: { verdict: 'PASS', sha: SHA, summary: 'planted-verdict' },
     verdicts: [{ verdict: 'FAIL', sha: OTHER_SHA }],
     briefAt: '2031-01-01T00:00:00.000Z',
-    briefDrift: [{ id: 'planted-drift', sha: SHA }],
     claimedSha: SHA,
     claimPatchId: 'planted-patch',
   }
@@ -818,7 +733,7 @@ test('fromVersionThree: drops verdict once verdicts holds the history, and brief
   for (const stage of [...OPEN_STAGES, 'merged']) {
     const text = textOf(step(stored(stage, fields)))
 
-    for (const planted of ['planted-verdict', '2031-01-01', 'planted-drift', 'planted-patch']) {
+    for (const planted of ['planted-verdict', '2031-01-01', 'planted-patch']) {
       assert.equal(text.includes(planted), false, `${stage}: ${planted}`)
     }
   }
@@ -864,7 +779,7 @@ test('fromVersionThree: drops every claim member on an entry without a claimed h
   }
 })
 
-test('fromVersionThree: drops escalationRun, fixReason, fixNote, implementCutOff, closedFrom, delegate.question and mergeSha outside their places, and briefAnswers and previewConflict off brief', () => {
+test('fromVersionThree: drops escalationRun, fixReason, fixNote, implementCutOff, closedFrom, delegate.question and mergeSha outside their places', () => {
   const fields = {
     escalationRun: 'planted-run',
     fixReason: 'planted-reason',
@@ -873,8 +788,6 @@ test('fromVersionThree: drops escalationRun, fixReason, fixNote, implementCutOff
     closedFrom: needsYou('decision', { question: { ...QUESTION, text: 'planted-closed' } }),
     delegate: { runs: 0, lastQuestion: null, limitNotified: false, answers: [], question: { ...QUESTION, text: 'planted-question' } },
     mergeSha: 'planted-merge',
-    briefAnswers: [{ question: null, answer: 'planted-answer' }],
-    previewConflict: 'planted-conflict',
   }
 
   const outside = ['planted-run', 'planted-reason', 'planted-note', 'planted-closed', 'planted-question', 'planted-merge']
@@ -882,9 +795,8 @@ test('fromVersionThree: drops escalationRun, fixReason, fixNote, implementCutOff
   for (const stage of OPEN_STAGES) {
     const result = step(stored(stage, fields))
     const text = textOf(result)
-    const offBrief = stage === 'brief' ? [] : ['planted-answer', 'planted-conflict']
 
-    for (const planted of [...outside, ...offBrief]) {
+    for (const planted of outside) {
       assert.equal(text.includes(planted), false, `${stage}: ${planted}`)
     }
 
@@ -955,7 +867,7 @@ function freshFour(stage, status, pr) {
     delegate: { runs: 0, lastQuestion: null, limitNotified: false, answers: [] },
     verdicts: [],
     commandsCleanup: null,
-    brief: { scope: [], heads: [] },
+    brief: { scope: [], heads: [], drift: [], answers: [], previewConflict: null },
     author: null,
     labels: { set: [], error: null },
     feedback: { seen: [], inFix: [], handled: [], waiting: false },
@@ -979,7 +891,7 @@ test('fromVersionThree: an entry with only its stage, its status and its PR numb
   const slot = { kind: 'waiting', code: 'slot', since: at(5) }
   const gatePending = { kind: 'waiting', code: 'gate-pending', since: at(5) }
   const expected = {
-    brief: { ...freshFour('brief', slot, null), answers: [], previewConflict: null },
+    brief: freshFour('brief', slot, null),
     implement: { ...freshFour('implement', slot, null), fix: null },
     'pre-verify': freshFour('pre-verify', slot, 7),
     verify: freshFour('verify', slot, 7),
@@ -1020,11 +932,27 @@ test('fromVersionThree: changes nothing it reads, and its result shares no objec
   }
 })
 
-test('MIGRATIONS has no step from version 3, and LEDGER_VERSION is still 3', () => {
-  assert.equal(
-    MIGRATIONS.some((migration) => migration.from === 3),
-    false,
+test('MIGRATIONS ends with the step from version 3 to 4, and LEDGER_VERSION is 4', () => {
+  assert.deepEqual(
+    MIGRATIONS.filter((migration) => migration.from === 3).map((migration) => [migration.from, migration.to]),
+    [[3, 4]],
   )
 
-  assert.equal(LEDGER_VERSION, 3)
+  assert.deepEqual([MIGRATIONS.at(-1).from, MIGRATIONS.at(-1).to], [3, 4])
+  assert.equal(LEDGER_VERSION, 4)
+})
+
+test('the step from version 3 maps every entry through fromVersionThree and keeps every other member of the ledger', () => {
+  const ledger = { ...versionThreeLedger(), planted: 'kept' }
+  const before = structuredClone(ledger)
+  const stepped = MIGRATIONS.at(-1).apply(ledger, { events: [], briefs: new Set(), at: NOW })
+
+  assert.deepEqual(ledger, before)
+  assert.equal(stepped.version, 4)
+  assert.equal(stepped.planted, 'kept')
+  assert.deepEqual(stepped.runs, ledger.runs)
+
+  for (const [id, entry] of Object.entries(ledger.prs)) {
+    assert.deepEqual(stepped.prs[id], step(entry, { id, runs: ledger.runs }), id)
+  }
 })

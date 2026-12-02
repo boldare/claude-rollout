@@ -50,6 +50,7 @@ import { loadManifest } from '../lib/manifest.mjs'
 import { TRACE_MARKER, traceBody, traceOf } from '../lib/trace.ts'
 import { MAX_ENTRY_BYTES } from '../lib/zip.ts'
 import { fakeGitHub, fakeTools, makeRollout, traceSample, withProcessEnv, zipArchive } from './fixtures.mjs'
+import { strictPrs } from './strict-entry.mjs'
 
 function nulRecords(...records) {
   return records.map((record) => `${record.join('\0')}\0`).join('')
@@ -2240,14 +2241,15 @@ test('unmergedHeads: the verified heads of unmerged dependencies, none while one
   const verified = {
     stage: 'merge',
     status: { kind: 'waiting', code: 'gate-pending', since: '2026-01-01T00:00:00Z' },
-    verified: { sha, patchId: 'patch-a1' },
+    verification: { sha, at: '2026-01-01T00:00:00Z', patchId: 'patch-a1', run: null },
     hold: null,
   }
 
   const merged = { stage: 'merged', status: null }
   const hold = { at: '2026-01-01T00:00:00Z', by: 'maintainer', reason: null }
+  const ledger = (prs) => ({ prs: strictPrs(prs) })
 
-  assert.deepEqual(unmergedHeads(pr, { prs: { A1: verified, A3: merged } }), [{ id: 'A1', sha, patchId: 'patch-a1' }])
-  assert.equal(unmergedHeads(pr, { prs: { A1: { ...verified, hold }, A3: merged } }), null)
-  assert.deepEqual(unmergedHeads(pr, { prs: { A1: verified, A3: { ...merged, hold } } }), [{ id: 'A1', sha, patchId: 'patch-a1' }])
+  assert.deepEqual(unmergedHeads(pr, ledger({ A1: verified, A3: merged })), [{ id: 'A1', sha, patchId: 'patch-a1' }])
+  assert.equal(unmergedHeads(pr, ledger({ A1: { ...verified, hold }, A3: merged })), null)
+  assert.deepEqual(unmergedHeads(pr, ledger({ A1: verified, A3: { ...merged, hold } })), [{ id: 'A1', sha, patchId: 'patch-a1' }])
 })

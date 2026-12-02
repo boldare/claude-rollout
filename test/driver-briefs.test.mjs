@@ -156,7 +156,7 @@ test('onBriefDone: one gate-check per check and criterion, with stage brief and 
 
   assert.ok(events.every((event) => !Object.hasOwn(event, 'sha')))
   assert.deepEqual(entry.notified, notified, 'the preVerify dedupe is untouched')
-  assert.deepEqual(entry.briefHeads, heads)
+  assert.deepEqual(entry.brief.heads, heads)
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
 })
 
@@ -368,7 +368,7 @@ test('delegate: an answer to brief questions gives the brief attempt back and no
 
   assert.deepEqual(placeOf(entry), ['brief', 'waiting', 'slot'])
   assert.equal(entry.attempts.brief, 0)
-  assert.deepEqual(entry.briefAnswers, [{ question: 'Which API?', answer: `${PREFIX}Keep it as an alias.` }])
+  assert.deepEqual(entry.brief.answers, [{ question: 'Which API?', answer: `${PREFIX}Keep it as an alias.` }])
   assert.deepEqual(kindsSince(manifest), ['delegate-start', 'delegate-done', 'brief-answered', 'delegate-answered'])
   assert.deepEqual(eventsSince(manifest)[0], {
     id: 'A1',
@@ -398,7 +398,7 @@ test('delegate: an answer to brief questions gives the brief attempt back and no
   )
 
   assert.deepEqual(
-    entry.noteHistory.map((note) => [note.by, note.kind, note.question]),
+    entry.notes.records.map((note) => [note.by, note.answers?.kind, note.answers?.question]),
     [['delegate', 'brief-questions', 'Which API?']],
   )
 })
@@ -409,9 +409,9 @@ test('delegate: an answer to needs-decision sends the PR to a fix run with the a
   await advanced(driver, pr)
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.fixReason, 'answer from the delegate')
-  assert.ok(entry.fixNote.startsWith(PREFIX), entry.fixNote)
-  assert.equal(entry.noteHistory.at(-1).run, null, 'a delegate run takes no note')
+  assert.equal(entry.fix?.text, 'answer from the delegate')
+  assert.ok(entry.fix?.note.startsWith(PREFIX), entry.fix?.note)
+  assert.equal(entry.notes.records.at(-1).run, null, 'a delegate run takes no note')
   assert.deepEqual(
     Object.entries(driver.ledger.data.runs).map(([name, run]) => [name, run.role, run.reason, run.ok, run.result, Boolean(run.endedAt)]),
     [['A1-01-delegate', 'delegate', 'needs-decision', true, 'ANSWER', true]],
@@ -650,7 +650,7 @@ test('delegate: a maintainer note while it runs applies at once, and the late an
   assert.deepEqual(kinds.slice(-2), ['delegate-done', 'delegate-dropped'])
   assert.ok(!kinds.includes('delegate-answered'))
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.fixNote, 'Drop the old flag.')
+  assert.equal(entry.fix?.note, 'Drop the old flag.')
   assert.deepEqual(eventsSince(manifest).at(-1), {
     id: 'A1',
     kind: 'delegate-dropped',
@@ -675,8 +675,8 @@ test('delegate: a failed run escalates, backs off, and the same question starts 
   await advanced(driver, pr)
 
   assert.deepEqual(placeOf(entry), ['implement', 'needs-you', 'decision'])
-  assert.equal(entry.failStreak, 1)
-  assert.ok(Date.parse(entry.retryAfter) > Date.now())
+  assert.equal(entry.backoff.failures, 1)
+  assert.ok(Date.parse(entry.backoff.until) > Date.now())
   assert.equal(entry.lastError, 'killed by SIGKILL')
   assert.deepEqual(kindsSince(manifest), ['delegate-start', 'delegate-done', 'delegate-escalated'])
   assert.equal(eventsSince(manifest).at(-1).reason, 'the run failed: killed by SIGKILL')
@@ -686,7 +686,7 @@ test('delegate: a failed run escalates, backs off, and the same question starts 
     [['failed', 'killed by SIGKILL']],
   )
 
-  entry.retryAfter = null
+  entry.backoff.until = null
   await advanced(driver, pr)
 
   assert.equal(calls.length, 1)
@@ -730,7 +730,7 @@ test('retry resets the delegate run count and keeps its answers, and waits while
     { id: 'A1', kind: 'retry', stage: 'implement', status: 'waiting', code: 'slot' },
   ])
 
-  assert.deepEqual(entry.delegate, { runs: 0, lastQuestion: 'abc', limitNotified: false, answers, question: null })
+  assert.deepEqual(entry.delegate, { runs: 0, lastQuestion: 'abc', limitNotified: false, answers })
 })
 
 const STOPPED = agentResult({ ok: false, output: null, error: 'stopped', costUsd: 0, seconds: 0 })
@@ -779,7 +779,7 @@ test('delegate: its answer reaches the next verifier, after the brief', async ()
   )
 
   await advanced(driver, pr)
-  assert.equal(entry.fixReason, 'answer from the delegate')
+  assert.equal(entry.fix?.text, 'answer from the delegate')
 
   await verifiedAgain(driver, pr, entry)
 
@@ -830,7 +830,7 @@ test('brief run: written', () => {
   driver.onBriefDone(pr, agentResult({ output: briefOutput() }))
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual(entry.briefScope, ['lib/a.mjs'])
+  assert.deepEqual(entry.brief.scope, ['lib/a.mjs'])
 })
 
 test('brief run: questions, or a required brief criterion that does not pass', () => {
@@ -861,7 +861,7 @@ test('brief run: failed', () => {
   const stopped = briefDoneDriver(null)
 
   for (const { entry } of [failing, stopped]) {
-    entry.briefAnswers = structuredClone(BRIEF_ANSWERS)
+    entry.brief.answers = structuredClone(BRIEF_ANSWERS)
   }
 
   failing.driver.onBriefDone(failing.pr, agentResult({ ok: false, error: 'error_during_execution' }))
@@ -871,7 +871,7 @@ test('brief run: failed', () => {
   assert.deepEqual(placeOf(stopped.entry), ['brief', 'waiting', 'slot'])
 
   for (const { entry } of [failing, stopped]) {
-    assert.deepEqual(entry.briefAnswers, BRIEF_ANSWERS)
+    assert.deepEqual(entry.brief.answers, BRIEF_ANSWERS)
   }
 })
 
@@ -883,9 +883,9 @@ test('delegate run: answer', async () => {
   await advanced(brief.driver, brief.pr)
 
   assert.deepEqual(placeOf(decision.entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([decision.entry.fix.reason, decision.entry.fixReason], ['delegate-answer', 'answer from the delegate'])
+  assert.deepEqual([decision.entry.fix.reason, decision.entry.fix?.text], ['delegate-answer', 'answer from the delegate'])
   assert.deepEqual(placeOf(brief.entry), ['brief', 'waiting', 'slot'])
-  assert.deepEqual(brief.entry.briefAnswers, [{ question: 'Which API?', answer: `${PREFIX}Keep it as an alias.` }])
+  assert.deepEqual(brief.entry.brief.answers, [{ question: 'Which API?', answer: `${PREFIX}Keep it as an alias.` }])
 })
 
 test('delegate run: escalate', async () => {
@@ -923,7 +923,7 @@ test('delegate run: failed', async () => {
 
   assert.deepEqual(placeOf(entry), ['implement', 'needs-you', 'decision'])
   assert.deepEqual(entry.status.question.delegate, { outcome: 'failed', reason: 'killed by SIGKILL' })
-  assert.ok(Date.parse(entry.retryAfter) > Date.now(), entry.retryAfter)
+  assert.ok(Date.parse(entry.backoff.until) > Date.now(), entry.backoff.until)
 })
 
 test('delegate run: dropped', async () => {

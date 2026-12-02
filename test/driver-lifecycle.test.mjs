@@ -243,7 +243,7 @@ function approve(verified) {
 function assertSquashed(setup, { before, head }) {
   const main = originMain(setup)
 
-  assert.equal(main, setup.entry.mergeSha)
+  assert.equal(main, setup.entry.merged?.sha)
   assert.equal(main, setup.driver.ledger.data.lastMerge.sha)
   assert.equal(git(setup.origin, 'log', '-1', '--format=%P', main), before)
   assert.equal(git(setup.origin, 'rev-parse', `${main}^{tree}`), git(setup.origin, 'rev-parse', `${head}^{tree}`))
@@ -258,7 +258,7 @@ function assertNoTrouble(setup) {
   assert.deepEqual(errors, [])
   assert.deepEqual(detours, [])
   assert.deepEqual(unknown, [])
-  assert.equal(setup.entry.stageLabelError, null)
+  assert.equal(setup.entry.labels.error, null)
 }
 
 function statuses(requests) {
@@ -288,9 +288,9 @@ test('lifecycle: one PR goes from pending to merged, squashed into the origin, a
   await tickUntil(setup, () => setup.entry.stage === 'merge', 'verification')
 
   const before = originMain(setup)
-  const head = setup.entry.verified.sha
+  const head = setup.entry.verification.sha
 
-  postCommand(setup.manifest, approve(setup.entry.verified))
+  postCommand(setup.manifest, approve(setup.entry.verification))
   await tickUntil(setup, () => setup.driver.finished(), 'finish')
   assert.equal(existsSync(mirrorPath(setup.manifest)), true)
   await setup.driver.finish()
@@ -325,7 +325,7 @@ test('lifecycle: one PR goes from pending to merged, squashed into the origin, a
     [['APPROVED', head]],
   )
 
-  assert.deepEqual([setup.entry.approved.review, setup.entry.approved.by], [reviews[0].id, REPO_LOGIN])
+  assert.deepEqual([setup.entry.approval.review, setup.entry.approval.by], [reviews[0].id, REPO_LOGIN])
   assertNoTrouble(setup)
 })
 
@@ -333,7 +333,7 @@ test('lifecycle: one PR goes from pending to merged, squashed into the origin, a
 async function mergedPr(setup) {
   await setup.driver.start()
   await tickUntil(setup, () => setup.entry.stage === 'merge', 'verification')
-  postCommand(setup.manifest, approve(setup.entry.verified))
+  postCommand(setup.manifest, approve(setup.entry.verification))
   await tickUntil(setup, () => setup.driver.finished(), 'finish')
 }
 
@@ -376,7 +376,7 @@ test('lifecycle: a head pushed after the verification is verified again, and an 
   await setup.driver.start()
   await tickUntil(setup, () => setup.entry.stage === 'merge', 'verification')
 
-  const first = { ...setup.entry.verified }
+  const first = { ...setup.entry.verification }
   const pushed = pushOnTop(setup, first.sha)
 
   await tickUntil(setup, () => count(setup, 'verified') === 2, 'second verification')
@@ -388,8 +388,8 @@ test('lifecycle: a head pushed after the verification is verified again, and an 
   assert.deepEqual(reasons, ['new-patch'])
   assert.equal(count(setup, 'verify-start'), 2)
   assert.deepEqual(setup.verifiedHeads, [first.sha, pushed])
-  assert.equal(setup.entry.verified.sha, pushed)
-  assert.notEqual(setup.entry.verified.patchId, first.patchId)
+  assert.equal(setup.entry.verification.sha, pushed)
+  assert.notEqual(setup.entry.verification.patchId, first.patchId)
 
   const main = originMain(setup)
 
@@ -414,10 +414,10 @@ test('lifecycle: a hold of the rollout keeps an approved PR through five ticks, 
   await tickUntil(setup, () => setup.entry.stage === 'merge', 'verification')
 
   const before = originMain(setup)
-  const head = setup.entry.verified.sha
+  const head = setup.entry.verification.sha
 
   // Between ticks: with no merge delay, the tick that applies an approve merges at once.
-  const approved = apply(setup.manifest, setup.driver, approve(setup.entry.verified))
+  const approved = apply(setup.manifest, setup.driver, approve(setup.entry.verification))
 
   assert.deepEqual(
     approved.map((event) => event.kind),
@@ -474,9 +474,9 @@ test('lifecycle: a driver that ends between two ticks with a run in flight is re
   await tickUntil(setup, () => setup.entry.stage === 'merge', 'verification')
 
   const before = originMain(setup)
-  const head = setup.entry.verified.sha
+  const head = setup.entry.verification.sha
 
-  postCommand(setup.manifest, approve(setup.entry.verified))
+  postCommand(setup.manifest, approve(setup.entry.verification))
   await tickUntil(setup, () => setup.entry.stage === 'merged', 'merge')
 
   const recovered = readEvents(setup.manifest).filter((event) => event.kind === 'recovered-interrupted')

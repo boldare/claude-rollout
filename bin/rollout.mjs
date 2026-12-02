@@ -21,14 +21,15 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { loadManifest } from '../lib/manifest.mjs'
 import { approveRefusal } from '../lib/judge.mjs'
-import { lockHolder, postCommand, readLedger } from '../lib/ledger.mjs'
+import { lockHolder, postCommand, readLedger, writtenBriefs } from '../lib/ledger.mjs'
+import { migrated } from '../lib/migrations.ts'
 import { stopDriver } from '../lib/control.mjs'
 import { runDriver } from '../lib/driver.mjs'
 import { batteryWarning } from '../lib/machine.mjs'
 import { commandPreview, prDetail, readEvents, rolloutView, rowDriver, rowsMatching, runsOf } from '../lib/view.mjs'
 import { timeText } from '../lib/sentences.ts'
 import { STAGES } from '../lib/state.ts'
-import { verifiedOnMerge } from '../lib/transitions.ts'
+import { verificationOf, verifiedOnMerge } from '../lib/transitions.ts'
 import { prsWithoutPlan } from '../lib/plan.mjs'
 import { makeEnv, sh } from '../lib/sh.mjs'
 import { clientFor, ghEnv, ghError } from '../lib/github.mjs'
@@ -364,6 +365,20 @@ function printReview(review) {
   }
 }
 
+// The verification `rollout card` shows: the ledger migrated in memory, as prDetail reads it.
+function shownVerification(manifest, id) {
+  const ledger = readLedger(manifest)
+
+  if (!ledger) {
+    return null
+  }
+
+  const current = migrated(ledger, { events: readEvents(manifest), briefs: writtenBriefs(manifest), at: new Date().toISOString() })
+  const entry = current.prs?.[id]
+
+  return entry ? verificationOf(entry) : null
+}
+
 function card(manifest, id) {
   const ledger = readLedger(manifest)
 
@@ -375,11 +390,11 @@ function card(manifest, id) {
   const events = readEvents(manifest)
   const driver = rowDriver(manifest)
   const runs = runsOf(ledger, events, { driverRunning: driver.running })
-  const entry = prDetail(manifest, ledger, events, runs, id, driver)
-  const { status: shown } = entry
+  const detail = prDetail(manifest, ledger, events, runs, id, driver)
+  const { status: shown } = detail
 
-  console.log(`# ${id} ${entry.title}  (${entry.branch})`)
-  console.log(`${stageStatus(shown)}   PR: ${entry.url ?? '-'}   cost: $${entry.costUsd.toFixed(2)}`)
+  console.log(`# ${id} ${detail.title}  (${detail.branch})`)
+  console.log(`${stageStatus(shown)}   PR: ${detail.url ?? '-'}   cost: $${detail.costUsd.toFixed(2)}`)
   console.log(shown.sentence)
 
   if (shown.since) {
@@ -390,29 +405,29 @@ function card(manifest, id) {
     console.log(`way out: ${shown.wayOut.text}`)
   }
 
-  if (entry.hold) {
-    console.log(`held ${holdText(entry.hold)} (rollout.mjs release ${id})`)
+  if (detail.hold) {
+    console.log(`held ${holdText(detail.hold)} (rollout.mjs release ${id})`)
   }
 
   console.log(
-    `verified: ${entry.verified ? `${entry.verified.sha} (patch ${entry.verified.patchId?.slice(0, 10)})` : 'no'}   approved: ${entry.approved ? entry.approved.sha : 'no'}`,
+    `verified: ${detail.verified ? `${detail.verified.sha} (patch ${detail.verified.patchId?.slice(0, 10)})` : 'no'}   approved: ${detail.approved ? detail.approved.sha : 'no'}`,
   )
 
-  console.log(`author: ${entry.author ?? '?'}   approval: ${approvalLine(manifest, entry)}`)
+  console.log(`author: ${detail.author ?? '?'}   approval: ${approvalLine(manifest, detail)}`)
 
-  if (entry.approvedBy !== null) {
-    console.log(`approved by: ${entry.approvedBy}`)
+  if (detail.approvedBy !== null) {
+    console.log(`approved by: ${detail.approvedBy}`)
   }
 
-  if (entry.trace !== null) {
-    console.log(`trace: ${entry.trace}`)
+  if (detail.trace !== null) {
+    console.log(`trace: ${detail.trace}`)
   }
 
-  if (entry.gate) {
-    console.log(`gate: ${entry.gate.action}${entry.gate.reasons.length ? ` — ${entry.gate.reasons.join('; ')}` : ''}`)
+  if (detail.gate) {
+    console.log(`gate: ${detail.gate.action}${detail.gate.reasons.length ? ` — ${detail.gate.reasons.join('; ')}` : ''}`)
   }
 
-  const { brief } = entry
+  const { brief } = detail
   console.log(`brief: ${brief.exists ? brief.path : 'not written yet'}${brief.notesExist ? `   reviewer notes: ${brief.notesPath}` : ''}`)
 
   if (shown.question) {
@@ -423,36 +438,36 @@ function card(manifest, id) {
     }
   }
 
-  printDelegate(entry.delegate)
+  printDelegate(detail.delegate)
 
-  if (entry.ready) {
-    console.log(`\nimplementer: ${entry.ready.summary}`)
+  if (detail.ready) {
+    console.log(`\nimplementer: ${detail.ready.summary}`)
 
-    for (const item of entry.ready.deviations ?? []) {
+    for (const item of detail.ready.deviations ?? []) {
       console.log(`  deviation: ${item.file}: ${item.reason}`)
     }
 
-    for (const item of entry.ready.expected ?? []) {
+    for (const item of detail.ready.expected ?? []) {
       console.log(`  expected: ${item.claim} → ${item.observed}`)
     }
   }
 
-  if (entry.workflowFiles?.length) {
-    console.log(`\nCI/WORKFLOW FILES CHANGED (review the diff before approving): ${entry.workflowFiles.join(', ')}`)
+  if (detail.workflowFiles?.length) {
+    console.log(`\nCI/WORKFLOW FILES CHANGED (review the diff before approving): ${detail.workflowFiles.join(', ')}`)
   }
 
-  if (entry.outOfScope?.length) {
-    console.log(`\nfiles outside the manifest scope: ${entry.outOfScope.join(', ')}`)
+  if (detail.outOfScope?.length) {
+    console.log(`\nfiles outside the manifest scope: ${detail.outOfScope.join(', ')}`)
   }
 
-  if (entry.verdict) {
-    console.log(`\nverifier: ${entry.verdict.verdict} on ${entry.verdict.sha?.slice(0, 7)} — ${entry.verdict.summary}`)
+  if (detail.verdict) {
+    console.log(`\nverifier: ${detail.verdict.verdict} on ${detail.verdict.sha?.slice(0, 7)} — ${detail.verdict.summary}`)
 
-    for (const item of entry.verdict.checklist ?? []) {
+    for (const item of detail.verdict.checklist ?? []) {
       console.log(`  [${item.status}] ${item.item}`)
     }
 
-    for (const item of entry.verdict.criteria ?? []) {
+    for (const item of detail.verdict.criteria ?? []) {
       console.log(`  criterion ${item.id} (${item.level}) [${item.result}]: ${item.text}`)
 
       if (item.result !== 'pass') {
@@ -460,7 +475,7 @@ function card(manifest, id) {
       }
     }
 
-    for (const item of entry.verdict.recheck ?? []) {
+    for (const item of detail.verdict.recheck ?? []) {
       console.log(`  re-check ${item.id} [${item.status}]: ${item.finding ?? '(unknown id)'}`)
 
       if (item.answer) {
@@ -470,20 +485,20 @@ function card(manifest, id) {
       console.log(`    evidence: ${item.evidence}`)
     }
 
-    for (const item of entry.verdict.blocking ?? []) {
+    for (const item of detail.verdict.blocking ?? []) {
       console.log(`  BLOCKING: ${item}`)
     }
 
-    for (const item of entry.verdict.nonBlocking ?? []) {
+    for (const item of detail.verdict.nonBlocking ?? []) {
       console.log(`  note: ${item}`)
     }
   }
 
-  printPreVerify(entry.preVerify)
-  printReview(entry.review)
+  printPreVerify(detail.preVerify)
+  printReview(detail.review)
 
   if (verifiedOnMerge({ stage: shown.stage, status: shown })) {
-    console.log(`\n${approveHint(manifest, entry, id)}`)
+    console.log(`\n${approveHint(manifest, detail, id)}`)
   }
 }
 
@@ -820,7 +835,7 @@ async function main() {
 
     case 'approve': {
       const id = requireId(manifest)
-      const verified = readLedger(manifest)?.prs?.[id]?.verified
+      const verified = shownVerification(manifest, id)
       const approval = verified ? { cmd: 'approve', id, sha: verified.sha, patchId: verified.patchId } : { cmd: 'approve', id }
 
       if (!previewed(manifest, approval)) {

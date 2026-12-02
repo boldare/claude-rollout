@@ -2,7 +2,7 @@ import * as transitions from '../transitions.ts'
 import { candidates, heldRefutations, matchKey, selectCandidates } from '../review.ts'
 import type { ReviewRead } from '../review.ts'
 import { REVIEW_SEVERITIES } from '../state.ts'
-import type { DeepReadonly, IsoTime, PreVerifyStatus, Review, ReviewFinding, ReviewSeverity } from '../state.ts'
+import type { DeepReadonly, IsoTime, PreVerifyStatus, Review, ReviewFinding, ReviewSeverity, VerifyCriterion } from '../state.ts'
 import { EVIDENCE_CHARS, launch, launchPreVerify, passHolds, preVerifyJob } from './runs.ts'
 import type { RunEntry, RunPr, RunsContext } from './runs.ts'
 
@@ -128,8 +128,8 @@ export interface ClaimsContext {
   }
   codeScanningNote: (manifest: ClaimManifest, reasons: string[]) => string
   checks: {
-    verifyCriteria: (gate: ClaimManifest['gates']['verify']) => unknown[]
-    selectCriteria: (entries: unknown[], options: { tags: string[]; files: string[] }) => unknown[]
+    verifyCriteria: (gate: ClaimManifest['gates']['verify']) => VerifyCriterion[]
+    selectCriteria: (entries: unknown[], options: { tags: string[]; files: string[] }) => VerifyCriterion[]
   }
   worktree: {
     alignWorktree: (manifest: ClaimManifest, pr: ClaimPr, sha: string) => Promise<{ ok: boolean; removed?: string[]; reason: string }>
@@ -142,7 +142,7 @@ function minutesSince({ now }: ClaimsContext, iso: IsoTime | null | undefined): 
 
 // Each check is logged once per claim and head, even across restarts, so a
 // claim read every tick logs it once. The head is part of the key because a
-// rebase with the same patch moves claimedSha but keeps claimedAt. A fail's
+// rebase with the same patch moves claim.sha but keeps claim.at. A fail's
 // evidence is in its key, so a new cause is logged again. A fail never clears
 // the list: no command resumes a claim after a fail, and a claim read every
 // tick would log its whole round every tick.
@@ -159,7 +159,7 @@ export function gateCheck(
     return
   }
 
-  say(pr.id, 'gate-check', { stage, item, level, result, sha: (entry.claimedSha ?? '').slice(0, 7), evidence: shown })
+  say(pr.id, 'gate-check', { stage, item, level, result, sha: (entry.claim?.sha ?? '').slice(0, 7), evidence: shown })
 }
 
 // Once per PR, even across restarts: the flag lives in the ledger.
@@ -241,7 +241,7 @@ export async function checkClaim(context: ClaimsContext, pr: ClaimPr): Promise<v
   const { manifest, ledger, say, now } = context
   const entry = ledger.prs[pr.id]
 
-  if (entry.pendingNote) {
+  if (entry.notes.queued) {
     context.toFix(pr, 'answer from the maintainer', '')
     return
   }
@@ -253,8 +253,8 @@ export async function checkClaim(context: ClaimsContext, pr: ClaimPr): Promise<v
     return
   }
 
-  if (githubPr.headRefOid !== entry.claimedSha) {
-    say(pr.id, 'claim-moved', { claimed: entry.claimedSha?.slice(0, 7), head: githubPr.headRefOid.slice(0, 7) })
+  if (githubPr.headRefOid !== entry.claim?.sha) {
+    say(pr.id, 'claim-moved', { claimed: entry.claim?.sha.slice(0, 7), head: githubPr.headRefOid.slice(0, 7) })
     transitions.claimMoved(entry, { sha: githubPr.headRefOid, at: now() })
   }
 
@@ -288,8 +288,8 @@ export async function checkClaim(context: ClaimsContext, pr: ClaimPr): Promise<v
     return
   }
 
-  if (facts.pr.headRefOid !== entry.claimedSha) {
-    say(pr.id, 'claim-moved', { claimed: entry.claimedSha?.slice(0, 7), head: facts.pr.headRefOid.slice(0, 7) })
+  if (facts.pr.headRefOid !== entry.claim?.sha) {
+    say(pr.id, 'claim-moved', { claimed: entry.claim?.sha.slice(0, 7), head: facts.pr.headRefOid.slice(0, 7) })
     transitions.claimMoved(entry, { sha: facts.pr.headRefOid, at: now() })
     claimStatus(context, entry, { kind: 'waiting', code: 'ci', sha: facts.pr.headRefOid, missing: [], pending: [] })
     return
@@ -302,7 +302,7 @@ export async function checkClaim(context: ClaimsContext, pr: ClaimPr): Promise<v
   transitions.claimChecked(entry, {
     patchId: facts.patchId,
     at: now(),
-    outOfScope: context.judge.outOfScope(manifest, pr, facts, entry.briefScope ?? []),
+    outOfScope: context.judge.outOfScope(manifest, pr, facts, entry.brief.scope),
     workflowFiles: facts.files.map((file) => file.path).filter((path) => path.startsWith('.github/')),
   })
 
@@ -316,13 +316,13 @@ export async function checkClaim(context: ClaimsContext, pr: ClaimPr): Promise<v
 function ciPending(context: ClaimsContext, pr: ClaimPr, ci: Checks): void {
   const { manifest, ledger, now } = context
   const entry = ledger.prs[pr.id]
-  const sha = entry.claimedSha ?? ''
+  const sha = entry.claim?.sha ?? ''
   const stall = manifest.policy.ciStallMinutes
 
   transitions.ciPendingSeen(entry, now())
   claimStatus(context, entry, { kind: 'waiting', code: 'ci', sha, missing: ci.missing, pending: ci.pending })
 
-  if (minutesSince(context, entry.ciPendingSince) <= stall) {
+  if (minutesSince(context, entry.claim?.ciPendingSince) <= stall) {
     return
   }
 
@@ -370,12 +370,12 @@ function rulesHold(context: ClaimsContext, pr: ClaimPr, facts: ClaimFacts): bool
   }
 
   if (scanning.action === 'wait') {
-    if (entry.notified.codeScanningWait !== entry.claimedSha) {
-      transitions.noticed(entry, 'codeScanningWait', entry.claimedSha)
-      say(pr.id, 'code-scanning-wait', { sha: entry.claimedSha?.slice(0, 7), reasons: scanning.reasons })
+    if (entry.notified.codeScanningWait !== (entry.claim?.sha ?? null)) {
+      transitions.noticed(entry, 'codeScanningWait', entry.claim?.sha ?? null)
+      say(pr.id, 'code-scanning-wait', { sha: entry.claim?.sha.slice(0, 7), reasons: scanning.reasons })
     }
 
-    claimStatus(context, entry, { kind: 'waiting', code: 'code-scanning-pending', sha: entry.claimedSha ?? '' })
+    claimStatus(context, entry, { kind: 'waiting', code: 'code-scanning-pending', sha: entry.claim?.sha ?? '' })
     return false
   }
 
@@ -389,7 +389,7 @@ function rulesHold(context: ClaimsContext, pr: ClaimPr, facts: ClaimFacts): bool
 async function startVerification(context: ClaimsContext, pr: ClaimPr, facts: ClaimFacts, ci: Checks): Promise<void> {
   const { manifest, ledger, runContext } = context
   const entry = ledger.prs[pr.id]
-  const sha = entry.claimedSha ?? ''
+  const sha = entry.claim?.sha ?? ''
 
   if (!context.slots() || context.isStopping()) {
     claimStatus(context, entry, SLOT)
@@ -480,7 +480,7 @@ async function reviewSettled(context: ClaimsContext, pr: ClaimPr, ci: Checks): P
   }
 
   const entry = context.ledger.prs[pr.id]
-  const sha = entry.claimedSha ?? ''
+  const sha = entry.claim?.sha ?? ''
   const run = ci.reviewRun ?? null
   const stored = entry.review
 
@@ -519,11 +519,11 @@ async function reviewResult(
   const stall = context.manifest.policy.ciStallMinutes
 
   if (!run) {
-    return minutesSince(context, entry.claimedAt) < REVIEW_START_MINUTES ? null : skip('no review run on the head')
+    return minutesSince(context, entry.claim?.at) < REVIEW_START_MINUTES ? null : skip('no review run on the head')
   }
 
   if (run.status !== 'completed') {
-    return minutesSince(context, run.startedAt ?? entry.claimedAt) <= stall
+    return minutesSince(context, run.startedAt ?? entry.claim?.at) <= stall
       ? null
       : skip(`the review has run for more than ${stall} minutes`)
   }
@@ -532,7 +532,7 @@ async function reviewResult(
     return unsuccessfulRun(run)
   }
 
-  return context.github.reviewFor(context.manifest, entry.pr ?? 0, entry.claimedSha ?? '', {
+  return context.github.reviewFor(context.manifest, entry.pr ?? 0, entry.claim?.sha ?? '', {
     artifact: external.artifact,
     reads: context.reads(),
   })
@@ -595,7 +595,7 @@ function candidateCount(found: ReviewFinding[]): string {
 
 // Read at every launch, so a catalog change merged into the base applies to the next verifier. A missing or
 // invalid catalog throws, and guarded() records it on this PR.
-async function catalogCriteria({ manifest, github, checks }: ClaimsContext, pr: ClaimPr, facts: ClaimFacts): Promise<unknown[]> {
+async function catalogCriteria({ manifest, github, checks }: ClaimsContext, pr: ClaimPr, facts: ClaimFacts): Promise<VerifyCriterion[]> {
   if (!manifest.gates.verify.criteriaFrom) {
     return []
   }
@@ -607,8 +607,8 @@ async function catalogCriteria({ manifest, github, checks }: ClaimsContext, pr: 
 }
 
 function scopeGatePasses(context: ClaimsContext, pr: ClaimPr, entry: ClaimEntry): boolean {
-  const outside = entry.outOfScope ?? []
-  const undeclared = context.judge.undeclaredOutOfScope(outside, entry.ready?.deviations ?? [])
+  const outside = entry.claim?.outOfScope ?? []
+  const undeclared = context.judge.undeclaredOutOfScope(outside, entry.report?.deviations ?? [])
 
   if (undeclared.length > 0) {
     preVerifyCheck(context, pr, entry, { item: 'scope', result: 'fail', evidence: `undeclared: ${undeclared.join(', ')}` })

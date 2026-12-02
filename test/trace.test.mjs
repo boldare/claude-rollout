@@ -19,6 +19,7 @@ import {
 } from '../lib/state.ts'
 import { TRACE_LIMIT, TRACE_MARKER, readTrace, traceBody, traceDigest, traceOf } from '../lib/trace.ts'
 import { traceSample } from './fixtures.mjs'
+import { strictEntry } from './strict-entry.mjs'
 
 const SCHEMA = JSON.parse(readFileSync(new URL('../schemas/trace.json', import.meta.url), 'utf8'))
 const EXAMPLE = JSON.parse(readFileSync(new URL('../examples/trace.json', import.meta.url), 'utf8'))
@@ -186,7 +187,7 @@ function check(schema, value) {
 }
 
 function traceFrom(sample, now = sample.now) {
-  return traceOf(sample.manifest, sample.id, sample.entry, sample.runs, { now })
+  return traceOf(sample.manifest, sample.id, strictEntry(sample.entry), sample.runs, { now })
 }
 
 function fields(trace) {
@@ -288,7 +289,7 @@ test('trace: the body sums up the sample in a header and a table', () => {
 
 test('trace: a fresh entry with no runs has empty lists, nulls and no missing line', () => {
   const sample = traceSample()
-  const trace = traceOf(sample.manifest, 'A1', freshPr(), {}, { now: NOW })
+  const trace = traceOf(sample.manifest, 'A1', strictEntry(freshPr()), {}, { now: NOW })
 
   assert.deepEqual(check(SCHEMA, trace), [])
 
@@ -313,8 +314,7 @@ test('trace: a fact the ledger does not store yet is null, and missing names eac
   }
 
   delete sample.entry.verdicts[1].recheck[0].fromReview
-  delete sample.entry.approved.by
-  delete sample.entry.approved.review
+  sample.entry.approval = { ...sample.entry.approval, channel: 'github', by: null, review: null }
 
   const trace = traceFrom(sample)
 
@@ -334,8 +334,8 @@ test('trace: a fact the ledger does not store yet is null, and missing names eac
 test('trace: a stored review null and a run not ended add no missing line', () => {
   const sample = traceSample()
 
-  sample.entry.approved.review = null
-  sample.entry.approved.by = null
+  sample.entry.approval.review = null
+  sample.entry.approval.by = null
   sample.runs['A3-03-verify'] = { id: 'A3', role: 'verify', startedAt: '2026-12-01T10:41:00.000Z', endedAt: null, model: null, ok: null }
 
   const trace = traceFrom(sample)
@@ -357,13 +357,22 @@ test('trace: a stored review null and a run not ended add no missing line', () =
   })
 })
 
+function reviewLines(trace) {
+  return trace.missing.filter((line) => line.field === 'approval.github_review')
+}
+
 test('trace: an approval read on GitHub has no review id, and its missing line says the driver keeps none', () => {
   const github = traceSample()
-  const older = traceSample()
-  const reviewLines = (trace) => trace.missing.filter((line) => line.field === 'approval.github_review')
 
-  github.entry.approved = { patchId: '9b2d4e1f', sha: HEAD, at: '2026-12-01T10:40:00.000Z', channel: 'github', by: 'octocat' }
-  delete older.entry.approved.review
+  github.entry.approval = {
+    sha: HEAD,
+    at: '2026-12-01T10:40:00.000Z',
+    patchId: '9b2d4e1f',
+    channel: 'github',
+    by: 'octocat',
+    review: null,
+    reviewError: null,
+  }
 
   const fromGithub = traceFrom(github)
 
@@ -372,10 +381,22 @@ test('trace: an approval read on GitHub has no review id, and its missing line s
   assert.deepEqual(reviewLines(fromGithub), [
     { field: 'approval.github_review', reason: 'the driver keeps no id of a review it read on GitHub' },
   ])
+})
 
-  assert.deepEqual(reviewLines(traceFrom(older)), [
-    { field: 'approval.github_review', reason: 'the approval was recorded before the driver stored its GitHub review' },
-  ])
+test('trace: an inbox approval, or one from before channels, with no review id lists no missing review', () => {
+  const inbox = traceSample()
+  const unchanneled = traceSample()
+
+  inbox.entry.approval.review = null
+  unchanneled.entry.approval = { ...unchanneled.entry.approval, channel: null, review: null }
+
+  for (const sample of [inbox, unchanneled]) {
+    const trace = traceFrom(sample)
+
+    assert.equal(trace.approval.github_review, null)
+    assert.deepEqual(reviewLines(trace), [])
+    assert.deepEqual(check(SCHEMA, trace), [])
+  }
 })
 
 test('trace: an inbox approval with its login and review id writes both, with no missing line for them', () => {
@@ -392,17 +413,15 @@ test('trace: an older merged entry gives a trace that passes the schema', () => 
   const sample = traceSample()
   const entry = {
     ...freshPr('merged', '2026-10-01T09:00:00.000Z'),
-    status: null,
     pr: 7,
-    claimedSha: HEAD,
+    claim: { sha: HEAD, at: null, ciPendingSince: null, outOfScope: [], workflowFiles: [], criteria: null, commands: null, results: null },
     merged: { by: 'github', at: '2026-10-02T09:00:00.000Z', sha: OTHER, from: 'merge', verified: true },
-    approved: { sha: HEAD, at: '2026-10-01T12:00:00.000Z' },
-    verdicts: [],
-    verdict: { verdict: 'PASS', sha: HEAD, summary: 'Every item holds.', checklist: [], blocking: [], nonBlocking: [] },
+    approval: { sha: HEAD, at: '2026-10-01T12:00:00.000Z', patchId: null, channel: null, by: null, review: null, reviewError: null },
+    verdicts: [{ verdict: 'PASS', sha: HEAD, summary: 'Every item holds.', checklist: [], blocking: [], nonBlocking: [] }],
   }
 
   const runs = { 'B2-01-implement': { id: 'B2', role: 'implement', endedAt: '2026-10-01T10:00:00.000Z' } }
-  const trace = traceOf(sample.manifest, 'B2', entry, runs, { now: NOW })
+  const trace = traceOf(sample.manifest, 'B2', strictEntry(entry), runs, { now: NOW })
 
   assert.deepEqual(check(SCHEMA, trace), [])
   assert.deepEqual(trace.place, { stage: 'merged', status: null, code: null })
@@ -420,8 +439,22 @@ test('trace: an older merged entry gives a trace that passes the schema', () => 
   assert.deepEqual(trace.merged, { sha: OTHER, at: '2026-10-02T09:00:00.000Z', by: 'github' })
   assert.equal(trace.runs[0].started_at, null)
   assert.equal(trace.runs[0].ok, false)
-  assert.deepEqual(fields(trace), ['runs.sha', 'approval.by', 'approval.github_review'])
+  assert.deepEqual(fields(trace), ['runs.sha', 'approval.by'])
   assert.match(traceBody(trace).split('\n')[1], /^\*\*Rollout trace\*\* · `merged`/)
+})
+
+test('trace: a merge an older driver recorded with only its commit gives no merged block', () => {
+  const sample = traceSample()
+  const entry = {
+    ...freshPr('merged', '2026-10-01T09:00:00.000Z'),
+    pr: 7,
+    merged: { by: null, at: null, sha: OTHER, from: null, verified: null },
+  }
+
+  const trace = traceOf(sample.manifest, 'B2', strictEntry(entry), {}, { now: NOW })
+
+  assert.equal(trace.merged, null)
+  assert.deepEqual(check(SCHEMA, trace), [])
 })
 
 test('trace: a run with no time comes first, and the runs of another PR stay out', () => {
@@ -444,7 +477,7 @@ test('trace: a sha that is not a full commit is null, with no missing line', () 
   const sample = traceSample()
 
   sample.entry.verdicts[0].sha = 'abc1234'
-  sample.entry.claimedSha = 'not a commit'
+  sample.entry.claim.sha = 'not a commit'
   sample.runs['A3-01-fix'].sha = HEAD.toUpperCase()
 
   const trace = traceFrom(sample)
@@ -637,7 +670,7 @@ test('trace: the denylist covers the login and the base, with one line per field
 test('trace: a login or a code that could break the markdown stays out of the header and the table', () => {
   const sample = traceSample()
 
-  sample.entry.approved.by = 'octo`cat|<!--'
+  sample.entry.approval.by = 'octo`cat|<!--'
   sample.entry.status.code = 'merge`delay'
 
   const trace = traceFrom(sample)

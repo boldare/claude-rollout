@@ -6,6 +6,7 @@ import type {
   CandidateAnswer,
   CommandRecord,
   DeepReadonly,
+  DelegateResult,
   Finding,
   Head,
   Hold,
@@ -380,12 +381,13 @@ export function doneDetail(role: Role, run: string, result: AgentResult<Headline
 
 // The dependencies a brief was written ahead of that merged with another
 // patch than the one the brief saw, or with none the ledger knows.
-export function briefDrift(
-  heads: readonly Head[] | null | undefined,
-  entries: Record<string, { verified?: { patchId?: string | null } | null }>,
-) {
+export function briefDrift(heads: readonly DeepReadonly<Head>[] | null | undefined, entries: Readonly<Record<string, EntryView>>) {
   return (heads ?? [])
-    .filter((head) => !head.patchId || entries[head.id]?.verified?.patchId !== head.patchId)
+    .filter((head) => {
+      const entry = entries[head.id]
+
+      return !head.patchId || !entry || transitions.verificationOf(entry)?.patchId !== head.patchId
+    })
     .map((head) => ({ id: head.id, sha: head.sha }))
 }
 
@@ -406,7 +408,7 @@ function thrown(error: unknown): AgentResult<never> {
 // resumed run owns only what the session's reported cost rose by.
 function ownCost<Report>(entry: RunEntry, role: Role, resume: boolean, result: AgentResult<Report>): AgentResult<Report> {
   const reported = result.costUsd ?? 0
-  const earlier = entry.sessionCostUsd
+  const earlier = entry.session?.costUsd ?? 0
 
   if (role !== 'verify' && reported > 0) {
     transitions.sessionCostReported(entry, reported)
@@ -468,7 +470,7 @@ function implementerModel(context: RunsContext, pr: RunPr, entry: RunEntry, rais
 // The error of the PR's last implement or fix run, when it ran for the fix
 // owed now and ended without a report. Read before the next run is recorded.
 function previousRun(context: RunsContext, pr: RunPr, entry: RunEntry): string | null {
-  const fix = entry.fix
+  const fix = entry.stage === 'implement' ? entry.fix : null
 
   if (!fix || fix.reason === 'no-report') {
     return null
@@ -582,21 +584,21 @@ export function launch(context: RunsContext, pr: RunPr, role: BudgetRole, { reas
     transitions.sessionStarted(entry, sessionId)
     effort = context.raiseEffort(pr.effort.implement, entry.attempts.implement - 1)
     model = implementerModel(context, pr, entry, entry.attempts.implement > 1)
-    transitions.briefDriftRead(entry, briefDrift(entry.briefHeads, ledger.prs))
+    transitions.briefDriftRead(entry, briefDrift(entry.brief.heads, ledger.prs))
     prompt = prompts.implementPrompt(manifest, pr, entry)
-    // A pending note is already in noteHistory, which the prompt lists.
+    // A queued note is already in notes.records, which the prompt lists.
     transitions.noteTaken(entry)
   } else if (role === 'fix') {
-    const text = [note, entry.pendingNote].filter(Boolean).join('\n\n')
+    const text = [note, entry.notes.queued].filter(Boolean).join('\n\n')
     const previous = previousRun(context, pr, entry)
 
     effort = context.raiseEffort(pr.effort.implement, Math.max(0, entry.attempts.fix - 2))
     model = implementerModel(context, pr, entry, entry.attempts.fix > 2)
 
-    if (entry.sessionId) {
-      sessionId = entry.sessionId
+    if (entry.session?.id) {
+      sessionId = entry.session.id
       resume = true
-      prompt = prompts.fixPrompt(manifest, pr, entry, { reason, note: text, head: entry.claimedSha, previous })
+      prompt = prompts.fixPrompt(manifest, pr, entry, { reason, note: text, head: entry.claim?.sha ?? null, previous })
     } else {
       sessionId = context.randomUUID()
       transitions.sessionStarted(entry, sessionId)
@@ -976,7 +978,7 @@ export async function onDelegateDone(
     reasoning: typeof out.reasoning === 'string' ? out.reasoning : '',
   }
 
-  function recordAnswer(decision: string, fields = {}): void {
+  function recordAnswer(decision: DelegateResult, fields = {}): void {
     const answer = { at: now(), kind: blocked.kind, question: blocked.question ?? '', decision, ...report, ...fields, run }
     transitions.delegateAnswered(entry, answer)
   }
@@ -1171,7 +1173,7 @@ export async function onDone(
   }
 
   // A GitHub outage is no fault of the report, and a fix run would spend
-  // an attempt on it. The report waits in entry.ready for a later tick.
+  // an attempt on it. The report waits in entry.report for a later tick.
   try {
     await claimReport(context, pr, entry, out)
   } catch (error) {
@@ -1184,12 +1186,12 @@ export async function onDone(
 // A note queued while an agent or the commands worked goes to the implementer
 // first, so no verifier holds the PR to an answer the implementer has not seen.
 function noteFirst(context: RunsContext, pr: RunPr, entry: RunEntry): void {
-  if (entry.pendingNote) {
+  if (entry.notes.queued) {
     context.toFix(pr, 'answer from the maintainer', '')
   }
 }
 
-// Claimed or sent to a fix, the report is used up. entry.ready keeps the last
+// Claimed or sent to a fix, the report is used up. entry.report keeps the last
 // report of every PR, so a stale 'report' role would claim it again.
 export async function claimReport(context: RunsContext, pr: RunPr, entry: RunEntry, out: DeepReadonly<ReadyReport>): Promise<void> {
   const { say } = context
@@ -1252,7 +1254,7 @@ async function answerFeedback(
   addressed: readonly Addressed[],
 ): Promise<void> {
   const { manifest, github, say } = context
-  const pending = entry.feedbackInFix ?? []
+  const pending = entry.feedback.inFix
 
   if (pending.length === 0) {
     return
@@ -1319,7 +1321,7 @@ async function verified(context: RunsContext, pr: RunPr, entry: RunEntry, out: V
     context.localConfigRemoved(pr, await worktree.resetWorktree(manifest, pr, sha))
   }
 
-  const criteria = context.checks.criteriaOutcome(entry.verifyCriteria ?? [], out.criteria ?? [])
+  const criteria = context.checks.criteriaOutcome(entry.claim?.criteria ?? [], out.criteria ?? [])
   // The candidates fixed at the launch of this verifier. A review of another head listed none in its prompt.
   const sent = entry.review?.sha === sha ? sentCandidates(entry.review) : []
   const external = context.checks.candidatesOutcome(sent, out.external ?? [])
@@ -1374,13 +1376,13 @@ async function verified(context: RunsContext, pr: RunPr, entry: RunEntry, out: V
     return
   }
 
-  if (out.sha !== sha || sha !== entry.claimedSha) {
+  if (out.sha !== sha || sha !== entry.claim?.sha) {
     transitions.verifyAgain(entry, now())
-    say(pr.id, 'verify-stale', { verified: out.sha, claimed: entry.claimedSha })
+    say(pr.id, 'verify-stale', { verified: out.sha, claimed: entry.claim?.sha ?? null })
     return
   }
 
-  transitions.toVerified(entry, { sha, at: now() })
+  transitions.toVerified(entry, { sha, at: now(), run })
 
   say(pr.id, 'verified', { sha: sha.slice(0, 7) }, `verified PR #${entry.pr}: ${nextStep(context, pr, entry)}`)
   noteFirst(context, pr, entry)
@@ -1504,12 +1506,14 @@ export function preVerifyJob(context: RunsContext, entry: RunEntry): CommandsJob
   const steps = lists.flatMap(([stage, level, commands]) => commands.map((command) => ({ command, stage, level })))
   const key = JSON.stringify({ ready: [ready.required, ready.recommended], preVerify: [preVerify.required, preVerify.recommended] })
 
-  return { sha: entry.claimedSha ?? '', steps, key }
+  return { sha: entry.claim?.sha ?? '', steps, key }
 }
 
 // Whether the commands passed for the claimed head with these lists, by this driver or an earlier one.
 export function passHolds(entry: RunEntry, job: CommandsJob): boolean {
-  return entry.commands?.sha === entry.claimedSha && entry.commands?.key === job.key
+  const claim = entry.claim
+
+  return claim !== null && claim.commands?.sha === claim.sha && claim.commands.key === job.key
 }
 
 // The driver runs the commands itself, so a PR never changes the checks it
@@ -1600,7 +1604,7 @@ export async function owedCleanup(context: RunsContext, pr: RunPr, entry: RunEnt
     return
   }
 
-  await cleanUpCommands(context, pr, entry.preVerifyCleanup ?? '')
+  await cleanUpCommands(context, pr, entry.commandsCleanup ?? '')
 }
 
 // A stop, another stage or a new head while the commands ran drops their
@@ -1614,7 +1618,7 @@ async function onPreVerifyDone(context: RunsContext, pr: RunPr, { sha, key }: Co
     return
   }
 
-  if (outcome.stopped || context.isStopping() || !transitions.claimWaits(entry) || entry.claimedSha !== sha) {
+  if (outcome.stopped || context.isStopping() || !transitions.claimWaits(entry) || entry.claim?.sha !== sha) {
     transitions.commandsEnded(entry, now())
     return
   }
@@ -1634,7 +1638,7 @@ async function onPreVerifyDone(context: RunsContext, pr: RunPr, { sha, key }: Co
   const { failedRequired, reason } = context.checks.preVerifyOutcome(outcome.results)
 
   if (failedRequired.length > 0) {
-    context.toFix(pr, reason ?? '', context.prompts.preVerifyNote(sha, failedRequired, entry.ready))
+    context.toFix(pr, reason ?? '', context.prompts.preVerifyNote(sha, failedRequired, entry.report))
     return
   }
 

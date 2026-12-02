@@ -98,7 +98,7 @@ test('launch never starts an implementer or a fixer without a brief and a GitHub
   assert.equal(driver.running.size, 0)
   assert.deepEqual(entry.attempts, attempts)
   assert.deepEqual(placeOf(entry), ['brief', 'waiting', 'slot'])
-  assert.equal(entry.sessionId, 'session-1')
+  assert.equal(entry.session?.id, 'session-1')
   assert.deepEqual(
     readEvents(manifest)
       .slice(before)
@@ -154,7 +154,7 @@ test('launch: a second implement attempt goes to the rollout model, and the PR s
   await waitFor(() => !setup.driver.running.has('A1'), 'the run to end')
 
   apply(setup.manifest, setup.driver, { cmd: 'retry', id: 'A1' })
-  setup.entry.retryAfter = null
+  setup.entry.backoff.until = null
 
   assert.equal(setup.entry.attempts.implement, 0)
   assert.equal((await launched(setup, 'implement')).model, 'opus')
@@ -219,14 +219,22 @@ test('note: a note applied to a blocked PR goes into the fix run that starts fro
   apply(setup.manifest, setup.driver, { cmd: 'note', id: 'A1', text: 'Keep it as an alias.' })
 
   assert.deepEqual(placeOf(setup.entry), ['implement', 'waiting', 'slot'])
-  assert.equal(setup.entry.noteHistory.at(-1).run, null)
+  assert.equal(setup.entry.notes.records.at(-1).run, null)
 
-  const fix = await launched(setup, 'fix', { reason: setup.entry.fixReason, note: setup.entry.fixNote })
+  const fix = await launched(setup, 'fix', { reason: setup.entry.fix?.text, note: setup.entry.fix?.note })
 
   assert.equal(fix.logName, 'A1-02-fix')
   assert.deepEqual(
-    setup.entry.noteHistory.map(({ at: _, ...note }) => note),
-    [{ by: 'maintainer', kind: 'needs-decision', question: 'Keep the old flag?', text: 'Keep it as an alias.', run: 'A1-02-fix' }],
+    setup.entry.notes.records.map(({ at: _, ...note }) => note),
+    [
+      {
+        by: 'maintainer',
+        channel: 'inbox',
+        text: 'Keep it as an alias.',
+        answers: { kind: 'needs-decision', question: 'Keep the old flag?' },
+        run: 'A1-02-fix',
+      },
+    ],
   )
 })
 
@@ -247,19 +255,19 @@ test('note: a note queued while an implement run works waits for the next run, w
 
   apply(setup.manifest, setup.driver, { cmd: 'note', id: 'A1', text: 'Keep the old flag.' })
 
-  assert.equal(setup.entry.pendingNote, 'Keep the old flag.')
-  assert.equal(setup.entry.noteHistory.at(-1).run, null, 'the run at work never reads it')
+  assert.equal(setup.entry.notes.queued, 'Keep the old flag.')
+  assert.equal(setup.entry.notes.records.at(-1).run, null, 'the run at work never reads it')
 
   finish(agentResult({ ok: false, error: 'error_during_execution' }))
   await waitFor(() => !setup.driver.running.has('A1'), 'the run to end')
 
-  assert.equal(setup.entry.noteHistory.at(-1).run, null)
+  assert.equal(setup.entry.notes.records.at(-1).run, null)
 
   const fix = await launched(setup, 'fix', { reason: 'r' })
 
   assert.notEqual(fix.logName, implement.logName)
-  assert.equal(setup.entry.noteHistory.at(-1).run, fix.logName)
-  assert.equal(Object.hasOwn(setup.entry.noteHistory[0], 'run'), false, 'a record from an older ledger stays without a run')
+  assert.equal(setup.entry.notes.records.at(-1).run, fix.logName)
+  assert.equal(setup.entry.notes.records[0].run, implement.logName, 'a record from an older ledger goes to the first run that reads it')
 })
 
 test('launch: attempts exhausted after an ended run escalate with the time and that run, and a delegate run does not count', async () => {
@@ -280,7 +288,7 @@ test('launch: attempts exhausted after an ended run escalate with the time and t
 
   assert.deepEqual(placeOf(setup.entry), ['implement', 'needs-you', 'attempts-exhausted'])
   assert.equal(setup.entry.status.code, 'attempts-exhausted')
-  assert.equal(setup.entry.escalationRun, implement.logName)
+  assert.equal(setup.entry.status.run, implement.logName)
   assert.ok(Date.parse(setup.entry.status.since) >= before, setup.entry.status.since)
 })
 
@@ -449,7 +457,7 @@ test('advance: heads that conflict in the preview give the attempt back and wait
 
   assert.deepEqual(calls, [])
   assert.equal(entry.attempts.brief, 0)
-  assert.equal(entry.previewConflict, `A1@${SHA}`)
+  assert.equal(entry.brief.previewConflict, `A1@${SHA}`)
   assert.deepEqual(
     eventsSince(manifest)
       .filter((event) => event.kind.startsWith('brief-'))
@@ -464,7 +472,7 @@ test('advance: heads that conflict in the preview give the attempt back and wait
   await driver.advance(pr)
   assert.deepEqual(placeOf(entry), ['brief', 'waiting', 'dependencies-merge'])
 
-  driver.ledger.prs.A1.verified = { sha: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', patchId: 'patch-a1-2', at: at(90) }
+  driver.ledger.prs.A1.verification = { sha: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', patchId: 'patch-a1-2', at: at(90) }
   await driver.advance(pr)
   assert.deepEqual(placeOf(entry), ['brief', 'running', 'brief-write'])
 })
@@ -476,7 +484,11 @@ test('briefDrift: a dependency that merged with another patch than the brief saw
     { id: 'A4', sha: 'a4', patchId: null },
   ]
 
-  const entries = { A1: { verified: { patchId: 'p1' } }, A3: { verified: { patchId: 'p3-fixed' } }, A4: { verified: { patchId: 'p4' } } }
+  const entries = {
+    A1: { stage: 'merge', verification: { patchId: 'p1' } },
+    A3: { stage: 'merged', verification: { patchId: 'p3-fixed' } },
+    A4: { stage: 'merge', verification: { patchId: 'p4' } },
+  }
 
   assert.deepEqual(briefDrift(heads, entries), [
     { id: 'A3', sha: 'a3' },
@@ -489,11 +501,11 @@ test('briefDrift: a dependency that merged with another patch than the brief saw
 test('launch: the implementer hears of a dependency that changed after its brief', async () => {
   const setup = modelDriver({ A1: { state: 'pending' }, A3: { state: 'merged', verified: { sha: 'c3', patchId: 'patch-a3-fixed' } } })
 
-  setup.entry.briefHeads = [{ id: 'A3', sha: 'c3c3c3c3c3c3', patchId: 'patch-a3' }]
+  setup.entry.brief.heads = [{ id: 'A3', sha: 'c3c3c3c3c3c3', patchId: 'patch-a3' }]
 
   const call = await launched(setup, 'implement')
 
-  assert.deepEqual(setup.entry.briefDrift, [{ id: 'A3', sha: 'c3c3c3c3c3c3' }])
+  assert.deepEqual(setup.entry.brief.drift, [{ id: 'A3', sha: 'c3c3c3c3c3c3' }])
   assert.match(call.prompt, /## The brief and its dependencies/)
   assert.match(call.prompt, /- A3: the brief saw `c3c3c3c`\./)
 })
@@ -551,7 +563,7 @@ test('checkClaim: without ready or pre-verify commands the verifier starts at on
   assert.deepEqual(placeOf(entry), ['verify', 'running', 'verify'])
   assert.deepEqual(agentCalls, [{ id: 'A1', role: 'verify' }])
   assert.deepEqual(seam.calls, [])
-  assert.equal(entry.preVerify, null)
+  assert.equal(entry.claim?.results, null)
   assert.deepEqual(kindsSince(manifest), ['gate-check', 'gate-check', 'gate-check', 'verify-start'])
 })
 
@@ -566,7 +578,7 @@ test('pre-verify: a failed required command sends the PR back with its output, a
 
   assert.deepEqual(seam.commands(), ['npm test'])
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.fixReason, 'pre-verify check')
+  assert.equal(entry.fix?.text, 'pre-verify check')
   assert.deepEqual(agentCalls, [])
   assert.deepEqual(eventsSince(manifest), [
     ...CLAIM_PASSES,
@@ -580,12 +592,12 @@ test('pre-verify: a failed required command sends the PR back with its output, a
     '- The driver runs every command again on the new head.',
     '- Never weaken, skip or delete tests or checks to get green.',
   ]) {
-    assert.ok(entry.fixNote.includes(part), part)
+    assert.ok(entry.fix?.note.includes(part), part)
   }
 
-  assert.equal(entry.preVerify.sha, SHA)
+  assert.equal(entry.claim?.results.sha, SHA)
   assert.deepEqual(
-    entry.preVerify.results.map((record) => [record.command, record.level, record.result, record.summary, record.tail]),
+    entry.claim?.results.results.map((record) => [record.command, record.level, record.result, record.summary, record.tail]),
     [['npm test', 'required', 'fail', 'exit 1', tail]],
   )
 })
@@ -641,7 +653,7 @@ test('pre-verify: a command that leaves tracked changes fails, and the worktree 
 
   await preVerified(setup)
 
-  const [record] = entry.preVerify.results
+  const [record] = entry.claim.results.results
   const gitCalls = tools
     .calls()
     .filter((call) => call.tool === 'git')
@@ -651,7 +663,7 @@ test('pre-verify: a command that leaves tracked changes fails, and the worktree 
   assert.equal(record.result, 'fail')
   assert.deepEqual(record.changes, ['M package-lock.json'])
   assert.equal(record.summary, 'exit 0, left tracked changes: M package-lock.json')
-  assert.ok(entry.fixNote.includes('The driver reset the worktree to that head.'), entry.fixNote)
+  assert.ok(entry.fix?.note.includes('The driver reset the worktree to that head.'), entry.fix?.note)
   assert.ok(
     gitCalls.some((line) => line.endsWith(`reset --quiet --hard ${SHA}`)),
     gitCalls.join('\n'),
@@ -663,7 +675,7 @@ test('pre-verify: a command that leaves tracked changes fails, and the worktree 
 test('pre-verify: results are dropped when the status or the claim changed meanwhile, or the job was stopped', async () => {
   const cases = [
     { name: 'status changed', change: (entry) => toFix(entry, 'CI is red', '', { code: 'ci-red', at: at(1) }) },
-    { name: 'claim moved', change: (entry) => (entry.claimedSha = NEW_HEAD) },
+    { name: 'claim moved', change: (entry) => (entry.claim.sha = NEW_HEAD) },
     { name: 'stopped', outcome: commandRun({ exitCode: null, signal: 'SIGTERM', stopped: true }) },
   ]
 
@@ -681,7 +693,7 @@ test('pre-verify: results are dropped when the status or the claim changed meanw
     await waitFor(() => !driver.running.has('A1'), `the job to end (${name})`)
 
     assert.deepEqual(eventsSince(manifest), CLAIM_PASSES, name)
-    assert.equal(entry.preVerify, null, name)
+    assert.equal(entry.claim?.results, null, name)
     assert.equal(stateOf(entry), state, name)
     assert.deepEqual(seam.commands(), ['npm test'], name)
   }
@@ -698,7 +710,7 @@ test('pre-verify: a PR merged while its commands ran is cleaned up, with no resu
   await waitFor(() => !driver.running.has('A1'), 'the job to end')
 
   assert.deepEqual(cleaned, ['A1'])
-  assert.equal(entry.preVerify, null)
+  assert.equal(entry.claim?.results, null)
   assert.deepEqual(eventsSince(manifest), CLAIM_PASSES)
 })
 
@@ -715,9 +727,9 @@ test('pre-verify: a job that throws logs on-done-error, keeps the PR ready_claim
   await preVerified(setup)
 
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'])
-  assert.equal(entry.preVerify, null)
-  assert.equal(entry.failStreak, 1)
-  assert.ok(Date.parse(entry.retryAfter) > Date.now(), entry.retryAfter)
+  assert.equal(entry.claim?.results, null)
+  assert.equal(entry.backoff.failures, 1)
+  assert.ok(Date.parse(entry.backoff.until) > Date.now(), entry.backoff.until)
   assert.equal(entry.lastError, 'repo.agentToken agent-token does not exist')
   assert.deepEqual(eventsSince(manifest), [
     ...CLAIM_PASSES,
@@ -740,7 +752,7 @@ test('pre-verify: a pass on the ledger holds across a restart, so a new driver r
 
   await preVerified(setup)
 
-  const stored = readLedger(manifest).prs.A1.commands
+  const stored = readLedger(manifest).prs.A1.claim?.commands
 
   assert.deepEqual(seam.commands(), ['npm test', 'npm run lint'])
   assert.deepEqual([stored.sha, stored.key], [SHA, COMMANDS_KEY])
@@ -771,8 +783,8 @@ test('pre-verify commands: passed', async () => {
   await preVerified(setup)
 
   assertWaitsForVerifier(setup.entry)
-  assert.deepEqual([setup.entry.reportUnchecked, setup.entry.implementCutOff], [false, false])
-  assert.deepEqual({ ...setup.entry.commands, at: null }, { sha: SHA, at: null, key: COMMANDS_KEY })
+  assert.deepEqual([setup.entry.reportUnchecked, setup.entry.fix?.firstRun ?? false], [false, false])
+  assert.deepEqual({ ...setup.entry.claim?.commands, at: null }, { sha: SHA, at: null, key: COMMANDS_KEY })
 })
 
 test('pre-verify commands: failed-required', async () => {
@@ -783,13 +795,13 @@ test('pre-verify commands: failed-required', async () => {
 
   assert.deepEqual(placeOf(setup.entry), ['implement', 'waiting', 'slot'])
   assert.equal(setup.entry.fix.reason, 'commands')
-  assert.equal(setup.entry.commands, null)
+  assert.equal(setup.entry.claim?.commands, null)
 })
 
 test('pre-verify commands: dropped', async () => {
   const cases = [
     { name: 'stopped', outcome: commandRun({ exitCode: null, signal: 'SIGTERM', stopped: true }) },
-    { name: 'claim moved', change: (entry) => (entry.claimedSha = NEW_HEAD) },
+    { name: 'claim moved', change: (entry) => (entry.claim.sha = NEW_HEAD) },
   ]
 
   for (const { name, change = () => {}, outcome = commandRun() } of cases) {
@@ -803,7 +815,7 @@ test('pre-verify commands: dropped', async () => {
     await waitFor(() => !driver.running.has('A1'), `the job to end (${name})`)
 
     assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'], name)
-    assert.equal(entry.commands, null, name)
+    assert.equal(entry.claim?.commands, null, name)
   }
 
   // Another stage keeps the status it moved to.
@@ -817,7 +829,7 @@ test('pre-verify commands: dropped', async () => {
   await waitFor(() => !driver.running.has('A1'), 'the job to end (another stage)')
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.commands, null)
+  assert.equal(entry.claim?.commands, null)
 })
 
 test('pre-verify: a note queued while the commands run sends the PR to a fix when they pass, with no free slot', async () => {
@@ -836,9 +848,9 @@ test('pre-verify: a note queued while the commands run sends the PR to a fix whe
   await waitFor(() => !driver.running.has('A1'), 'the commands to finish')
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fixReason], ['maintainer-note', 'answer from the maintainer'])
-  assert.equal(entry.pendingNote, 'Rename the flag.')
-  assert.equal(entry.commands.sha, SHA)
+  assert.deepEqual([entry.fix.reason, entry.fix?.text], ['maintainer-note', 'answer from the maintainer'])
+  assert.equal(entry.notes.queued, 'Rename the flag.')
+  assert.equal(entry.claim?.commands.sha, SHA)
   assert.equal(kindsSince(manifest).at(-1), 'needs-fix')
 })
 
@@ -870,7 +882,7 @@ test('pre-verify: a review comment on a PR whose commands passed becomes a fix a
 
   assert.ok(kindsSince(manifest).includes('review-feedback'))
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fixReason], ['maintainer-review', 'maintainer review'])
+  assert.deepEqual([entry.fix.reason, entry.fix?.text], ['maintainer-review', 'maintainer review'])
 })
 
 const FINDINGS = 'Blocking findings:\n- F1: cli.mjs:40 swallows the error.'
@@ -892,7 +904,7 @@ async function failedFix(first) {
   let started = 0
   const setup = modelDriver({ A1: FIX_OWED }, { result: () => (started++ === 0 ? Promise.resolve(first) : new Promise(() => {})) })
 
-  await launched(setup, 'fix', { reason: setup.entry.fixReason, note: setup.entry.fixNote })
+  await launched(setup, 'fix', { reason: setup.entry.fix?.text, note: setup.entry.fix?.note })
   await waitFor(() => !setup.driver.running.has('A1'), 'the fix run to end')
 
   return setup
@@ -925,7 +937,7 @@ test("a failed fix run for the verifier's findings resumes with them, with the s
     assert.deepEqual(placeOf(setup.entry), ['implement', 'waiting', 'backoff'], name)
     assert.deepEqual([setup.entry.fix.reason, setup.entry.fix.note], ['verifier-findings', FINDINGS], name)
 
-    setup.entry.retryAfter = null
+    setup.entry.backoff.until = null
 
     const prompt = await nextFixPrompt(setup, { fresh })
 
@@ -945,8 +957,8 @@ test('a stopped fix run gives the attempt back with no backoff and resumes with 
 
     assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'], name)
     assert.deepEqual([entry.attempts.fix, entry.refunds], [0, 1], name)
-    assert.deepEqual([entry.retryAfter, entry.failStreak], [null, undefined], name)
-    assert.deepEqual([entry.fix.reason, entry.fix.note, entry.fixReason], ['verifier-findings', FINDINGS, 'verifier findings'], name)
+    assert.deepEqual([entry.backoff.until, entry.backoff.failures], [null, 0], name)
+    assert.deepEqual([entry.fix.reason, entry.fix.note, entry.fix?.text], ['verifier-findings', FINDINGS, 'verifier findings'], name)
 
     const prompt = await nextFixPrompt(setup, { fresh })
 
@@ -970,7 +982,7 @@ async function runsTo(setup, role, reported, options) {
   setup.results.push(agentResult({ ok: false, error: 'error_during_execution', costUsd: reported }))
   setup.driver.launch(setup.pr, role, options)
   await waitFor(() => setup.calls.length > before && !setup.driver.running.has('A1'), `the ${role} run to end`)
-  setup.entry.retryAfter = null
+  setup.entry.backoff.until = null
 
   return setup.calls.at(-1)
 }
@@ -987,19 +999,19 @@ test('a resumed fix run records only the cost it added, in its record, its done 
   const implement = await runsTo(setup, 'implement', 2)
 
   assert.equal(implement.resume, false)
-  assert.equal(entry.sessionCostUsd, 2)
+  assert.equal(entry.session?.costUsd, 2)
 
   const first = await runsTo(setup, 'fix', 3.5, OWED)
 
   assert.equal(first.resume, true)
   assert.equal(first.sessionId, implement.sessionId)
-  assert.equal(entry.sessionCostUsd, 3.5)
+  assert.equal(entry.session?.costUsd, 3.5)
 
   await runsTo(setup, 'fix', 4, OWED)
 
   assert.deepEqual(recordedCosts(setup), [2, 1.5, 0.5])
   assert.equal(entry.costUsd, 4)
-  assert.equal(entry.sessionCostUsd, 4)
+  assert.equal(entry.session?.costUsd, 4)
 
   const events = eventsSince(setup.manifest)
 
@@ -1020,17 +1032,17 @@ test('a fix run that starts a new session after the session was lost records its
 
   setup.results.push(agentResult({ ok: false, error: 'no session', costUsd: 0, sessionMissing: true }))
   setup.driver.launch(setup.pr, 'fix', OWED)
-  await waitFor(() => entry.sessionId === null && !setup.driver.running.has('A1'), 'the lost session')
+  await waitFor(() => entry.session === null && !setup.driver.running.has('A1'), 'the lost session')
 
-  assert.equal(entry.sessionCostUsd, 0)
-  entry.retryAfter = null
+  assert.equal(entry.session, null)
+  entry.backoff.until = null
 
   const fresh = await runsTo(setup, 'fix', 1.75, OWED)
 
   assert.equal(fresh.resume, false)
   assert.deepEqual(recordedCosts(setup), [0, 1.75])
   assert.equal(entry.costUsd, 1.75)
-  assert.equal(entry.sessionCostUsd, 1.75)
+  assert.equal(entry.session?.costUsd, 1.75)
   assert.deepEqual(
     eventsSince(setup.manifest).filter((event) => event.reportedCost !== undefined),
     [],
@@ -1046,7 +1058,7 @@ test('a resumed fix run that reports no cost records 0 and keeps the session cos
   assert.equal(resumed.resume, true)
   assert.deepEqual(recordedCosts(setup), [0])
   assert.equal(entry.costUsd, 0)
-  assert.equal(entry.sessionCostUsd, 3)
+  assert.equal(entry.session?.costUsd, 3)
 })
 
 test('a verify run between two fixes changes neither the session cost nor the cost of the next fix', async () => {
@@ -1056,13 +1068,13 @@ test('a verify run between two fixes changes neither the session cost nor the co
   await runsTo(setup, 'fix', 3.5, OWED)
   await runsTo(setup, 'verify', 9, { sha: SHA })
 
-  assert.equal(entry.sessionCostUsd, 3.5)
+  assert.equal(entry.session?.costUsd, 3.5)
 
   await runsTo(setup, 'fix', 4, OWED)
 
   assert.deepEqual(recordedCosts(setup), [1.5, 9, 0.5])
   assert.equal(entry.costUsd, 13)
-  assert.equal(entry.sessionCostUsd, 4)
+  assert.equal(entry.session?.costUsd, 4)
 })
 
 test('pre-verify: a new head or changed commands run the commands again', async () => {
@@ -1078,8 +1090,8 @@ test('pre-verify: a new head or changed commands run the commands again', async 
 
   assert.deepEqual(seam.commands(), ['npm test', 'npm run lint', 'npm test', 'npm run build', 'npm run lint'])
 
-  entry.claimedSha = NEW_HEAD
-  entry.claimedAt = at(5)
+  entry.claim.sha = NEW_HEAD
+  entry.claim.at = at(5)
   gate.pr = { headRefOid: NEW_HEAD }
   github.answer([prRoute({ head: { sha: NEW_HEAD } }), runsRoute(NEW_HEAD)])
   tools.answer([
@@ -1090,7 +1102,7 @@ test('pre-verify: a new head or changed commands run the commands again', async 
   await preVerified(setup)
 
   assert.equal(seam.calls.length, 8)
-  assert.equal(entry.preVerify.sha, NEW_HEAD)
+  assert.equal(entry.claim?.results.sha, NEW_HEAD)
   assertWaitsForVerifier(entry)
 })
 
@@ -1122,7 +1134,7 @@ test('ready: the ready commands run first, required then recommended, before the
 
   assert.deepEqual(seam.commands(), ['npm ci', 'npm run docs', 'npm test', 'npm run lint'])
   assert.deepEqual(
-    entry.preVerify.results.map((record) => [record.command, record.stage, record.level]),
+    entry.claim?.results.results.map((record) => [record.command, record.stage, record.level]),
     [
       ['npm ci', 'ready', 'required'],
       ['npm run docs', 'ready', 'recommended'],
@@ -1152,13 +1164,13 @@ test('ready: a failed required ready command sends the PR back as a ready check,
   const setup = verifiableDriver({ gates: READY_GATE, runCommand: seam.runCommand })
   const { manifest, entry, agentCalls } = setup
 
-  entry.ready = { status: 'READY', headSha: SHA, gates: [] }
+  entry.report = { status: 'READY', headSha: SHA, gates: [] }
 
   await preVerified(setup)
 
   assert.deepEqual(seam.commands(), ['npm ci'])
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.fixReason, 'ready check')
+  assert.equal(entry.fix?.text, 'ready check')
   assert.deepEqual(agentCalls, [])
   assert.deepEqual(eventsSince(manifest), [
     ...CLAIM_PASSES,
@@ -1171,7 +1183,7 @@ test('ready: a failed required ready command sends the PR back as a ready check,
     '### `npm ci`\n\nexit 1\n\n```\nnpm error code ERESOLVE\n```',
     'This is a ready command of your self-check (step 7). Your READY report does not list it in `gates`.',
   ]) {
-    assert.ok(entry.fixNote.includes(part), part)
+    assert.ok(entry.fix?.note.includes(part), part)
   }
 })
 
@@ -1207,16 +1219,16 @@ test('ready: with ready commands only, the job runs, and the note says the READY
   const setup = verifiableDriver({ gates, runCommand: seam.runCommand })
   const { entry } = setup
 
-  entry.ready = { status: 'READY', headSha: SHA, gates: [{ command: 'npm test', exitCode: 0, tail: 'tests 12, pass 12' }] }
+  entry.report = { status: 'READY', headSha: SHA, gates: [{ command: 'npm test', exitCode: 0, tail: 'tests 12, pass 12' }] }
 
   await preVerified(setup)
 
-  assert.equal(entry.ready.headSha, entry.claimedSha)
+  assert.equal(entry.report.headSha, entry.claim?.sha)
   assert.deepEqual(seam.commands(), ['npm test'])
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.fixReason, 'ready check')
-  assert.ok(entry.fixNote.includes('Your READY report says it exited 0 at this head.'), entry.fixNote)
-  assert.ok(entry.fixNote.includes("The driver's run decides."), entry.fixNote)
+  assert.equal(entry.fix?.text, 'ready check')
+  assert.ok(entry.fix?.note.includes('Your READY report says it exited 0 at this head.'), entry.fix?.note)
+  assert.ok(entry.fix?.note.includes("The driver's run decides."), entry.fix?.note)
 })
 
 test('ready: a command in both gates.ready.required and gates.preVerify.required runs twice and logs two events', async () => {
@@ -1246,7 +1258,7 @@ test('ready: a change to gates.ready alone runs the commands again on the same h
   await preVerified(setup)
 
   assert.deepEqual(seam.commands(), ['npm test', 'npm run lint', 'npm run docs', 'npm test', 'npm run lint'])
-  assert.equal(entry.claimedSha, SHA)
+  assert.equal(entry.claim?.sha, SHA)
   assertWaitsForVerifier(entry)
   assert.deepEqual(agentCalls, [])
 
@@ -1285,14 +1297,14 @@ test('pre-verify: a job that starts saves the cleanup it owes, and a job that en
 
   await driver.advance(pr)
 
-  assert.equal(entry.preVerifyCleanup, SHA)
-  assert.equal(readLedger(manifest).prs.A1.preVerifyCleanup, SHA)
+  assert.equal(entry.commandsCleanup, SHA)
+  assert.equal(readLedger(manifest).prs.A1.commandsCleanup, SHA)
 
   job.resolve(commandRun())
   await waitFor(() => !driver.running.has('A1'), 'the job to end')
 
-  assert.equal(entry.preVerifyCleanup, null)
-  assert.equal(readLedger(manifest).prs.A1.preVerifyCleanup, null)
+  assert.equal(entry.commandsCleanup, null)
+  assert.equal(readLedger(manifest).prs.A1.commandsCleanup, null)
 })
 
 test('pre-verify: what a stopped job left in the worktree is cleaned before the next driver runs the commands again', async () => {
@@ -1311,7 +1323,7 @@ test('pre-verify: what a stopped job left in the worktree is cleaned before the 
 
   await preVerified(setup)
 
-  assert.equal(readLedger(manifest).prs.A1.preVerifyCleanup, SHA)
+  assert.equal(readLedger(manifest).prs.A1.commandsCleanup, SHA)
 
   const restarted = createDriver(manifest, {
     notify: () => {},
@@ -1328,11 +1340,11 @@ test('pre-verify: what a stopped job left in the worktree is cleaned before the 
   assert.ok(gitLines(tools).some((line) => line.endsWith(`reset --quiet --hard ${SHA}`)))
   assert.ok(gitLines(tools).some((line) => line.endsWith('clean -fdq')))
   assertWaitsForVerifier(entry)
-  assert.equal(entry.preVerifyCleanup, null)
+  assert.equal(entry.commandsCleanup, null)
   assert.deepEqual(seam.commands(), ['npm test', 'npm test', 'npm run lint'])
   assert.equal(kindsSince(manifest).includes('needs-fix'), false)
   assert.deepEqual(
-    entry.preVerify.results.map((record) => [record.command, record.result]),
+    entry.claim?.results.results.map((record) => [record.command, record.result]),
     [
       ['npm test', 'pass'],
       ['npm run lint', 'pass'],
@@ -1359,15 +1371,15 @@ test('pre-verify: what a job that threw after a command left is cleaned before t
 
   assert.equal(kindsSince(manifest).at(-1), 'on-done-error')
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'])
-  assert.equal(entry.preVerifyCleanup, SHA)
+  assert.equal(entry.commandsCleanup, SHA)
 
-  entry.retryAfter = null
+  entry.backoff.until = null
 
   await preVerified(setup)
 
   assert.ok(gitLines(tools).some((line) => line.endsWith(`reset --quiet --hard ${SHA}`)))
   assertWaitsForVerifier(entry)
-  assert.equal(entry.preVerifyCleanup, null)
+  assert.equal(entry.commandsCleanup, null)
   assert.deepEqual(seam.commands(), ['npm test', 'npm test', 'npm run lint'])
   assert.equal(kindsSince(manifest).includes('needs-fix'), false)
 })
@@ -1381,7 +1393,7 @@ test('pre-verify: a cleanup owed for a worktree that is gone only clears', async
 
   await driver.advance(manifest.prs.find((item) => item.id === 'A1'))
 
-  assert.equal(entry.preVerifyCleanup, null)
+  assert.equal(entry.commandsCleanup, null)
   assert.deepEqual(tools.calls(), [])
   assert.deepEqual(github.requests(), [])
 })

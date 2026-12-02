@@ -149,7 +149,7 @@ test('listRollouts: a ledger a newer driver wrote is the error of that rollout, 
   assert.match(broken.error, /invalid manifest/)
   assert.equal(demo.started, true)
   assert.equal(demo.rollout, null)
-  assert.match(demo.error, /^ledger\.json is version 99, written by a newer driver than this one \(version 3\)\./)
+  assert.match(demo.error, /^ledger\.json is version 99, written by a newer driver than this one \(version 4\)\./)
   assert.equal(fresh.error, null)
 })
 

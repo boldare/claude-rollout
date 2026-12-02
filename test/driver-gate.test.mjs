@@ -75,7 +75,7 @@ test('mergeCandidate: a merge GitHub has not confirmed stays verified until a sy
   assert.ok(tools.calls().some((call) => call.args.join(' ').startsWith(`pr merge 11 --squash --match-head-commit ${SHA}`)))
   assert.deepEqual(placeOf(entry), ['merge', 'running', 'merge'])
   assert.equal(entry.gate.action, 'merge')
-  assert.equal(entry.mergeSha, undefined)
+  assert.equal(entry.merged?.sha, undefined)
   assert.deepEqual(driver.ledger.data.lastMerge, earlier)
   assert.deepEqual(cleaned, [])
   assert.deepEqual(notices, [])
@@ -90,7 +90,7 @@ test('mergeCandidate: a merge GitHub has not confirmed stays verified until a sy
   await driver.tick()
 
   assert.deepEqual(placeOf(entry), ['merged', null, null])
-  assert.equal(entry.mergeSha, MERGE_SHA)
+  assert.equal(entry.merged?.sha, MERGE_SHA)
   assert.equal(driver.ledger.data.lastMerge.id, 'A1')
   assert.equal(driver.ledger.data.lastMerge.sha, MERGE_SHA)
   assert.deepEqual(cleaned, ['A1'])
@@ -110,7 +110,7 @@ test('mergeCandidate: a merge GitHub confirms is recorded as merged, with its co
   assert.equal(await driver.mergeCandidate(pr), true)
   assert.equal(mergeCalls(tools).length, 1)
   assert.deepEqual(placeOf(entry), ['merged', null, null])
-  assert.equal(entry.mergeSha, MERGE_SHA)
+  assert.equal(entry.merged?.sha, MERGE_SHA)
   assert.equal(driver.ledger.data.lastMerge.id, 'A1')
   assert.equal(driver.ledger.data.lastMerge.sha, MERGE_SHA)
   assert.deepEqual(cleaned, ['A1'])
@@ -171,13 +171,13 @@ test('mergeNext: unread maintainer feedback holds the merge, and the PR merges o
   const { driver, tools, gate } = tickDriver({ A1: { ...samplePrs().A1, held: null } }, { rules: [MERGE_RULE], routes: [prRoute()] })
   const entry = driver.ledger.prs.A1
 
-  entry.feedbackWaiting = true
+  entry.feedback.waiting = true
   await driver.mergeNext()
 
   assert.equal(gate.calls, 0)
   assert.deepEqual(mergeCalls(tools), [])
 
-  entry.feedbackWaiting = false
+  entry.feedback.waiting = false
   await driver.mergeNext()
 
   assert.equal(mergeCalls(tools).length, 1)
@@ -325,7 +325,7 @@ test('mergeCandidate: a fix from the gate goes back named by its cause, never as
 
     assert.equal(await driver.mergeCandidate(pr), false)
     assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'], code)
-    assert.equal(entry.fixReason, reason, code)
+    assert.equal(entry.fix?.text, reason, code)
     assert.equal(entry.fix.reason, fixCode, code)
   }
 })
@@ -370,19 +370,19 @@ test('mergeCandidate: a verified PR whose patch id the gate no longer matches is
 
   assert.equal(await driver.mergeCandidate(pr), false)
   assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'ci'])
-  assert.equal(entry.verified, null)
-  assert.equal(entry.approved, null)
-  assert.equal(entry.claimedSha, SHA)
+  assert.equal(entry.verification ?? null, null)
+  assert.equal(entry.approval, null)
+  assert.equal(entry.claim?.sha, SHA)
   assert.equal(entry.gate, gateBefore)
   assert.deepEqual(eventsSince(manifest), [{ id: 'A1', kind: 'head-moved-reverify', sha: SHA.slice(0, 7), reason: 'not-verified' }])
   assert.deepEqual(agents, [])
 
   toVerified(entry, { sha: SHA, at: at(90) })
-  entry.verified.patchId = 'patch-a1'
+  entry.verification.patchId = 'patch-a1'
 
   assert.equal(await driver.mergeCandidate(pr), false)
   assert.equal(entry.gate.code, 'awaiting-inbox-approval')
-  assert.equal(entry.approved, null)
+  assert.equal(entry.approval, null)
   assert.equal(kindsSince(manifest).filter((kind) => kind === 'head-moved-reverify').length, 1)
 })
 
@@ -498,7 +498,7 @@ test('mergeNext: once the ready PR is merged, the one that waited is rebased and
   await driver.mergeNext()
 
   assert.equal(driver.ledger.prs.A3.gate.action, 'ready')
-  assert.equal(driver.ledger.prs.A3.gate.after, undefined)
+  assert.equal(driver.ledger.prs.A3.gate.after, null)
   assert.deepEqual(stageLabels(driver.ledger.prs.A3), ['rollout-stage:merge', 'rollout-status:merge-by-hand'])
   assert.deepEqual(readyNotices(before), ['A3'])
 })
@@ -514,7 +514,7 @@ test('mergeNext: under human merge nothing waits for another PR', async () => {
 
   await driver.mergeNext()
 
-  assert.equal(driver.ledger.prs.A3.gate.after, undefined)
+  assert.equal(driver.ledger.prs.A3.gate.after, null)
   assert.notEqual(driver.ledger.prs.A3.gate.action, 'wait')
 })
 
@@ -724,7 +724,7 @@ test('merge gate: rollout approve becomes one approving review as the maintainer
   assert.equal(posts.length, 1)
   assert.deepEqual(posts[0].body, { commit_id: SHA, event: 'APPROVE', body: REVIEW_BODY })
   assert.equal(posts[0].headers.authorization, `Bearer ${MAINTAINER_TOKEN}`)
-  assert.deepEqual(reviewState(entry.approved), { by: LOGIN, review: REVIEW_ID, reviewError: null })
+  assert.deepEqual(reviewState(entry.approval), { by: LOGIN, review: REVIEW_ID, reviewError: null })
   assert.deepEqual(
     eventsSince(manifest).filter((event) => event.kind.startsWith('github-review-')),
     [{ id: 'A1', kind: 'github-review-submitted', review: REVIEW_ID, sha: SHA.slice(0, 7) }],
@@ -745,7 +745,7 @@ test('merge gate: inside the merge delay the review goes out once, and a second 
     ['POST', REVIEWS],
   ])
 
-  assert.deepEqual(reviewState(entry.approved), { by: LOGIN, review: REVIEW_ID, reviewError: null })
+  assert.deepEqual(reviewState(entry.approval), { by: LOGIN, review: REVIEW_ID, reviewError: null })
   assert.deepEqual(reviewKinds(manifest), ['github-review-submitted'])
   assert.deepEqual(placeOf(entry), ['merge', 'waiting', 'merge-delay'])
 })
@@ -756,7 +756,7 @@ test('merge gate: a refused review is kept on the approval and logged once, hold
 
   await driver.mergeCandidate(pr)
 
-  assert.deepEqual(reviewState(entry.approved), { by: LOGIN, review: undefined, reviewError: REFUSAL_TEXT })
+  assert.deepEqual(reviewState(entry.approval), { by: LOGIN, review: null, reviewError: REFUSAL_TEXT })
   assert.deepEqual(reviewKinds(manifest), ['github-review-failed'])
   assert.deepEqual(eventsSince(manifest).find((event) => event.kind === 'github-review-failed').error, REFUSAL_TEXT)
   assert.deepEqual(placeOf(entry), ['merge', 'waiting', 'merge-delay'])
@@ -770,7 +770,7 @@ test('merge gate: a refused review is kept on the approval and logged once, hold
   github.answer([USER_ROUTE, REVIEW_ROUTE])
   await driver.mergeCandidate(pr)
 
-  assert.deepEqual(reviewState(entry.approved), { by: LOGIN, review: REVIEW_ID, reviewError: null })
+  assert.deepEqual(reviewState(entry.approval), { by: LOGIN, review: REVIEW_ID, reviewError: null })
   assert.deepEqual(reviewKinds(manifest), ['github-review-failed', 'github-review-submitted'])
 })
 
@@ -780,7 +780,7 @@ test('merge gate: a refused review does not stop the merge once the delay passed
   assert.equal(acted, true)
   assert.equal(mergeCalls(tools).length, 1)
   assert.deepEqual(placeOf(entry), ['merged', null, null])
-  assert.deepEqual(reviewState(entry.approved), { by: LOGIN, review: undefined, reviewError: REFUSAL_TEXT })
+  assert.deepEqual(reviewState(entry.approval), { by: LOGIN, review: null, reviewError: REFUSAL_TEXT })
   assert.deepEqual(reviewKinds(manifest), ['github-review-failed'])
 })
 
@@ -793,7 +793,7 @@ test("merge gate: the driver's own PR gets no review, its login is recorded and 
   })
 
   assert.deepEqual(reviewRequests(github), [['GET', 'user']])
-  assert.deepEqual(reviewState(entry.approved), { by: 'demo-bot', review: undefined, reviewError: null })
+  assert.deepEqual(reviewState(entry.approval), { by: 'demo-bot', review: null, reviewError: null })
   assert.deepEqual(reviewKinds(manifest), [])
 })
 
@@ -802,8 +802,8 @@ test('merge gate: a login GitHub does not give holds nothing, and the next pass 
   const { manifest, driver, pr, entry, github } = await approvedOnce({ fresh: true, routes: [failing, REVIEW_ROUTE] })
 
   assert.deepEqual(reviewRequests(github), [['GET', 'user']])
-  assert.ok(entry.approved.reviewError.startsWith("the driver's login is unknown: "), entry.approved.reviewError)
-  assert.equal(entry.approved.by, undefined)
+  assert.ok(entry.approval.reviewError.startsWith("the driver's login is unknown: "), entry.approval.reviewError)
+  assert.equal(entry.approval.by, null)
   assert.deepEqual(placeOf(entry), ['merge', 'waiting', 'merge-delay'])
 
   github.answer([USER_ROUTE, REVIEW_ROUTE])
@@ -815,7 +815,7 @@ test('merge gate: a login GitHub does not give holds nothing, and the next pass 
     ['POST', REVIEWS],
   ])
 
-  assert.deepEqual(reviewState(entry.approved), { by: LOGIN, review: REVIEW_ID, reviewError: null })
+  assert.deepEqual(reviewState(entry.approval), { by: LOGIN, review: REVIEW_ID, reviewError: null })
   assert.deepEqual(reviewKinds(manifest), ['github-review-failed', 'github-review-submitted'])
 })
 
@@ -840,7 +840,7 @@ test('merge gate: a held PR, and an approval that already has its login and revi
     assert.deepEqual(reviewKinds(setup.manifest), [], name)
   }
 
-  assert.deepEqual(reviewState(moved.entry.approved), done)
+  assert.deepEqual(reviewState(moved.entry.approval), done)
   assert.deepEqual(placeOf(held.entry), ['merge', 'waiting', 'held'])
 })
 
@@ -949,7 +949,7 @@ test('merge gate: code-scanning with action block', async () => {
 
   assert.deepEqual(placeOf(entry), ['merge', 'needs-you', 'code-scanning-alerts'])
   assert.equal(entry.status.alerts.length, 1)
-  assert.deepEqual(entry.verified, samplePrs().A1.verified)
+  assert.deepEqual(entry.verification, { ...samplePrs().A1.verified, run: null })
   assert.deepEqual(placeOf(entry), ['merge', 'needs-you', 'code-scanning-alerts'])
 })
 
@@ -957,26 +957,26 @@ test('merge gate: policy-violations', async () => {
   const { entry } = await judgedOnce({ facts: { files: [{ status: 'modified', path: '.github/workflows/ci.yml' }] } })
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fixReason], ['policy', 'rollout policy'])
-  assert.match(entry.fixNote, /^The merge gate sent the PR back:\n- touches \.github\/workflows\/ci\.yml/)
+  assert.deepEqual([entry.fix.reason, entry.fix?.text], ['policy', 'rollout policy'])
+  assert.match(entry.fix?.note, /^The merge gate sent the PR back:\n- touches \.github\/workflows\/ci\.yml/)
 })
 
 test('merge gate: ci-red', async () => {
   const { manifest, entry } = await judgedOnce({ facts: { checks: RED } })
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fixReason], ['ci-red', 'CI is red'])
-  assert.equal(entry.fixNote, 'The merge gate sent the PR back:\n- test: failure\n- CI is red on the PR head')
+  assert.deepEqual([entry.fix.reason, entry.fix?.text], ['ci-red', 'CI is red'])
+  assert.equal(entry.fix?.note, 'The merge gate sent the PR back:\n- test: failure\n- CI is red on the PR head')
   assert.deepEqual(eventsSince(manifest).at(-1), { id: 'A1', kind: 'needs-fix', reason: 'CI is red' })
-  assert.equal(entry.verified, null)
+  assert.equal(entry.verification ?? null, null)
 })
 
 test('merge gate: code-scanning with action fix', async () => {
   const { entry } = await judgedOnce({ facts: scanned([scanAlert()]) })
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fixReason], ['code-scanning', 'code scanning'])
-  assert.match(entry.fixNote, /Never silence the analyser/)
+  assert.deepEqual([entry.fix.reason, entry.fix?.text], ['code-scanning', 'code scanning'])
+  assert.match(entry.fix?.note, /Never silence the analyser/)
 })
 
 test('merge gate: behind-base', async () => {
@@ -1024,8 +1024,8 @@ test('merge gate: behind-base', async () => {
   const entry = conflict.driver.ledger.prs.A1
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fixReason, entry.verified], ['rebase-conflict', 'rebase conflict', null])
-  assert.match(entry.fixNote, /Conflicting files: lib\/widget\.mjs/)
+  assert.deepEqual([entry.fix.reason, entry.fix?.text, entry.verification ?? null], ['rebase-conflict', 'rebase conflict', null])
+  assert.match(entry.fix?.note, /Conflicting files: lib\/widget\.mjs/)
 })
 
 test('merge gate: merge', async () => {
@@ -1056,7 +1056,7 @@ test('merge gate: not-verified, merged-on-github', async () => {
   const unverified = await judgedOnce({ facts: { patchId: 'patch-other' } })
 
   assert.deepEqual(placeOf(unverified.entry), ['pre-verify', 'waiting', 'ci'])
-  assert.deepEqual([unverified.entry.verified, unverified.entry.approved], [null, null])
+  assert.deepEqual([unverified.entry.verification ?? null, unverified.entry.approval], [null, null])
 
   const { driver, github, entry, gate } = await judgedOnce({ pr: { state: 'MERGED' }, rules: [FETCH] })
 
@@ -1163,8 +1163,8 @@ async function movedAndTicked({ key = true, fields = {}, policy = {}, rules = []
 test('merge gate: the review of a head that moved with the same patch is read once its run has finished, and the verdict stays', async () => {
   const { manifest, entry } = await movedAndTicked()
 
-  assert.deepEqual(entry.verified, { ...samplePrs().A1.verified, sha: NEW_HEAD })
-  assert.equal(entry.verified.patchId, samplePrs().A1.verified.patchId)
+  assert.deepEqual(entry.verification, { ...samplePrs().A1.verified, sha: NEW_HEAD, run: null })
+  assert.equal(entry.verification.patchId, samplePrs().A1.verified.patchId)
   assert.deepEqual(
     { ...entry.review, at: null },
     {
@@ -1186,7 +1186,7 @@ test('merge gate: the review of a head that moved with the same patch is read on
   const without = await movedAndTicked({ key: false })
 
   assert.deepEqual(gateOutcome(without.entry), gateOutcome(entry))
-  assert.deepEqual(without.entry.verified, entry.verified)
+  assert.deepEqual(without.entry.verification, entry.verification)
   assert.deepEqual(artifactRequests(without.github), [])
   assert.deepEqual(mergeChecks(without.manifest), [])
 })
@@ -1390,7 +1390,7 @@ test('mergeNext: a code scanning block on merge keeps the verification, and the 
   await driver.tick()
 
   assert.deepEqual(placeOf(entry), ['merge', 'needs-you', 'code-scanning-alerts'])
-  assert.deepEqual(entry.verified, samplePrs().A1.verified)
+  assert.deepEqual(entry.verification, { ...samplePrs().A1.verified, run: null })
   assert.deepEqual(mergeCalls(tools), [])
 
   gate.facts = scanned([])
@@ -1482,7 +1482,7 @@ test('verified: a disputed finding the next verifier still finds open escalates 
 
   assert.deepEqual(placeOf(entry), ['verify', 'needs-you', 'dispute'])
   assert.equal(entry.status.code, 'dispute')
-  assert.equal(entry.escalationRun, 'A1-04-verify')
+  assert.equal(entry.status.run, 'A1-04-verify')
   assert.ok(Date.parse(entry.status.since) >= Date.parse(setup.driver.ledger.data.runs['A1-04-verify'].endedAt), entry.status.since)
   assert.deepEqual(stageLabels(entry), ['rollout-stage:verify', 'rollout-status:dispute'])
   assert.equal(
@@ -1497,10 +1497,10 @@ test('verified: a disputed finding the next verifier still finds open escalates 
   assert.ok(notices[0].includes('rollout note A1') && !notices[0].includes('rollout retry'), notices[0])
 
   assert.equal(entry.attempts.fix, 4)
-  assert.equal(entry.verified, null)
-  assert.equal(entry.pendingNote, 'Keep the README short.')
-  assert.equal(entry.fixReason, 'verifier findings')
-  assert.ok(entry.fixNote.includes(`- F1: The retry flag is still not documented.\n- F2: ${NEW_FINDING}\n`), entry.fixNote)
+  assert.equal(entry.verification ?? null, null)
+  assert.equal(entry.notes.queued, 'Keep the README short.')
+  assert.equal(entry.status.code, 'dispute')
+  assert.ok(entry.status.note.includes(`- F1: The retry flag is still not documented.\n- F2: ${NEW_FINDING}\n`), entry.status.note)
   assert.deepEqual(entry.findings.items, [
     { id: 'F1', text: 'The retry flag is still not documented.', answer: null },
     { id: 'F2', text: NEW_FINDING, answer: null },
@@ -1508,7 +1508,7 @@ test('verified: a disputed finding the next verifier still finds open escalates 
 
   const [fixed, disputed] = FIRST_ROUND.items
 
-  assert.deepEqual(entry.verdict.recheck, [
+  assert.deepEqual(entry.verdicts.at(-1).recheck, [
     { id: 'F1', status: 'resolved', evidence: 'F1 is resolved at a1a1a1a.', finding: fixed.text, answer: fixed.answer, fromReview: null },
     { id: 'F2', status: 'open', evidence: 'F2 is open at a1a1a1a.', finding: disputed.text, answer: disputed.answer, fromReview: null },
   ])
@@ -1520,7 +1520,7 @@ test('verified: a disputed finding the next verifier calls wrong never escalates
   await rechecked(failing, recheckVerdict({ F1: 'resolved', F2: 'wrong' }))
 
   assert.deepEqual(placeOf(failing.entry), ['implement', 'waiting', 'slot'])
-  assert.equal(failing.entry.fixReason, 'verifier findings')
+  assert.equal(failing.entry.fix?.text, 'verifier findings')
   assert.deepEqual(kindsSince(failing.manifest), ['verify-done', 'needs-fix'])
   assert.deepEqual(failing.notices, [])
   assert.deepEqual(failing.entry.findings.items, [{ id: 'F1', text: NEW_FINDING, answer: null }])
@@ -1534,7 +1534,7 @@ test('verified: a disputed finding the next verifier calls wrong never escalates
   assert.equal(passing.entry.findings, null)
   assert.deepEqual(kindsSince(passing.manifest), ['verify-done', 'verified'])
   assert.deepEqual(
-    passing.entry.verdict.recheck.map((item) => [item.id, item.status, item.finding]),
+    passing.entry.verdicts.at(-1).recheck.map((item) => [item.id, item.status, item.finding]),
     [
       ['F1', 'resolved', FIRST_ROUND.items[0].text],
       ['F2', 'wrong', FIRST_ROUND.items[1].text],
@@ -1555,7 +1555,7 @@ test('verified: an open finding reported fixed or left unanswered, or a dispute 
     await rechecked(setup, recheckVerdict(recheck))
 
     assert.deepEqual(placeOf(setup.entry), ['implement', 'waiting', 'slot'], name)
-    assert.equal(setup.entry.fixReason, 'verifier findings', name)
+    assert.equal(setup.entry.fix?.text, 'verifier findings', name)
     assert.equal(setup.entry.attempts.fix, 4, name)
     assert.deepEqual(kindsSince(setup.manifest), ['verify-done', 'needs-fix'], name)
     assert.deepEqual(setup.notices, [], name)
@@ -1615,7 +1615,7 @@ test('verified: a verdict without recheck is recorded with an empty one', async 
 
   await rechecked(setup, agentResult({ output }))
 
-  assert.deepEqual(setup.entry.verdict.recheck, [])
+  assert.deepEqual(setup.entry.verdicts.at(-1).recheck, [])
   assert.deepEqual(placeOf(setup.entry), ['implement', 'waiting', 'slot'])
   assert.deepEqual(setup.entry.findings.items, [{ id: 'F1', text: NEW_FINDING, answer: null }])
 })
@@ -1727,15 +1727,15 @@ test('verified: a PASS that confirms a candidate of the external review is a FAI
 
   await rechecked(setup, candidatesVerdict({}, { external: [confirmed, { id: 'X2', result: 'refuted', evidence: 'refund.ts:20' }] }))
 
-  assert.equal(entry.verdict.verdict, 'FAIL')
-  assert.deepEqual(entry.verdict.blocking, [CONFIRMED_FINDING])
+  assert.equal(entry.verdicts.at(-1).verdict, 'FAIL')
+  assert.deepEqual(entry.verdicts.at(-1).blocking, [CONFIRMED_FINDING])
   assert.deepEqual(entry.findings.items, [{ id: 'F1', text: CONFIRMED_FINDING, answer: null, fromReview: SENT_KEYS[0] }])
-  assert.equal(entry.fixReason, 'verifier findings')
+  assert.equal(entry.fix?.text, 'verifier findings')
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.ok(entry.fixNote.includes(`- F1: ${CONFIRMED_FINDING}\n`), entry.fixNote)
+  assert.ok(entry.fix?.note.includes(`- F1: ${CONFIRMED_FINDING}\n`), entry.fix?.note)
   assert.deepEqual(kindsSince(manifest), ['verify-done', 'needs-fix'])
   assert.equal(eventsSince(manifest)[0].result, 'PASS', "verify-done keeps the verifier's own verdict")
-  assert.deepEqual(entry.verdict.external, [
+  assert.deepEqual(entry.verdicts.at(-1).external, [
     { ...REVIEW_HIGH, id: 'X1', key: SENT_KEYS[0], result: 'confirmed', evidence: CONFIRMED_EVIDENCE },
     { ...REVIEW_MEDIUM, id: 'X2', key: SENT_KEYS[1], result: 'refuted', evidence: 'refund.ts:20' },
   ])
@@ -1770,7 +1770,7 @@ test("verified: the verifier's own findings come first, then the criteria's, the
   ])
 
   assert.deepEqual(
-    entry.verdict.external.map((record) => [record.id, record.result]),
+    entry.verdicts.at(-1).external.map((record) => [record.id, record.result]),
     [
       ['X1', 'unverifiable'],
       ['X2', 'confirmed'],
@@ -1801,12 +1801,12 @@ test('verified: a PASS with every candidate refuted, left out or answered with a
     await rechecked(setup, candidatesVerdict(external))
 
     assert.deepEqual(placeOf(entry), ['merge', 'waiting', 'gate-pending'], name)
-    assert.equal(entry.verdict.verdict, 'PASS', name)
-    assert.deepEqual(entry.verdict.blocking, [], name)
+    assert.equal(entry.verdicts.at(-1).verdict, 'PASS', name)
+    assert.deepEqual(entry.verdicts.at(-1).blocking, [], name)
     assert.equal(entry.findings, null, name)
     assert.deepEqual(kindsSince(manifest), ['verify-done', 'verified'], name)
     assert.deepEqual(
-      entry.verdict.external.map((record) => [record.id, record.key, record.title, record.result]),
+      entry.verdicts.at(-1).external.map((record) => [record.id, record.key, record.title, record.result]),
       [
         ['X1', SENT_KEYS[0], REVIEW_HIGH.title, results[0]],
         ['X2', SENT_KEYS[1], REVIEW_MEDIUM.title, results[1]],
@@ -1826,7 +1826,7 @@ test('verified: a verdict without external, or a review of another head, blocks 
 
   assert.deepEqual(placeOf(unanswered.entry), ['merge', 'waiting', 'gate-pending'])
   assert.deepEqual(
-    unanswered.entry.verdict.external.map((record) => record.result),
+    unanswered.entry.verdicts.at(-1).external.map((record) => record.result),
     ['unanswered', 'unanswered'],
   )
 
@@ -1837,8 +1837,8 @@ test('verified: a verdict without external, or a review of another head, blocks 
   await rechecked(older, candidatesVerdict({ X1: 'confirmed', X2: 'confirmed' }))
 
   assert.deepEqual(placeOf(older.entry), ['merge', 'waiting', 'gate-pending'])
-  assert.deepEqual(older.entry.verdict.external, [])
-  assert.equal(Object.hasOwn(older.entry, 'reviewMemory'), false)
+  assert.deepEqual(older.entry.verdicts.at(-1).external, [])
+  assert.equal(older.entry.reviewMemory, null)
 })
 
 test('verified: a refuted candidate is remembered with the blob of its file at the verified head, its evidence and the run', async () => {
@@ -1954,11 +1954,11 @@ test('verified: a blob read that fails remembers nothing, and the verdict ends a
     const outcome = ({ manifest, entry }) => ({
       place: placeOf(entry),
       kinds: kindsSince(manifest),
-      verdict: entry.verdict.verdict,
-      blocking: entry.verdict.blocking,
-      external: entry.verdict.external,
+      verdict: entry.verdicts.at(-1).verdict,
+      blocking: entry.verdicts.at(-1).blocking,
+      external: entry.verdicts.at(-1).external,
       findings: entry.findings?.items ?? null,
-      fixReason: entry.fixReason,
+      fixReason: entry.fix?.text,
       lastError: entry.lastError,
     })
 
@@ -2013,7 +2013,7 @@ test('checkClaim: the verifier starts with the project criteria fixed in the led
   await driver.advance(pr)
 
   assert.deepEqual(placeOf(entry), ['verify', 'running', 'verify'])
-  assert.deepEqual(entry.verifyCriteria, VERIFY_CRITERIA)
+  assert.deepEqual(entry.claim?.criteria, VERIFY_CRITERIA)
   assert.equal(prompts.length, 1)
   assert.ok(prompts[0].includes('\n## Project criteria\n\n'), prompts[0])
   assert.ok(
@@ -2025,7 +2025,7 @@ test('checkClaim: the verifier starts with the project criteria fixed in the led
 
   await plain.driver.advance(plain.pr)
 
-  assert.deepEqual(plain.entry.verifyCriteria, [])
+  assert.deepEqual(plain.entry.claim?.criteria, [])
   assert.equal(plain.prompts[0].includes('\n## Project criteria\n'), false)
 })
 
@@ -2042,12 +2042,12 @@ test('checkClaim: a pre-verify job does not fix the criteria, the verifier after
 
   assert.deepEqual(seam.commands(), ['npm test', 'npm run lint'])
   assert.deepEqual(agentCalls, [])
-  assert.equal(entry.verifyCriteria, null)
+  assert.equal(entry.claim?.criteria, null)
 
   await driver.advance(pr)
 
   assert.deepEqual(placeOf(entry), ['verify', 'running', 'verify'])
-  assert.deepEqual(entry.verifyCriteria, VERIFY_CRITERIA)
+  assert.deepEqual(entry.claim?.criteria, VERIFY_CRITERIA)
   assert.ok(prompts[0].includes(`- V1 (required): ${BRANCH_TEST}\n`), prompts[0])
 })
 
@@ -2086,7 +2086,7 @@ function catalogReads(tools) {
   return tools.calls().filter((call) => call.tool === 'git' && call.args.includes('show'))
 }
 
-const criteriaIds = (entry) => entry.verifyCriteria.map((criterion) => criterion.id)
+const criteriaIds = (entry) => entry.claim?.criteria.map((criterion) => criterion.id)
 
 test('checkClaim: the catalog entries that apply follow the manifest criteria, read from origin/<base> in repo.path', async () => {
   const { manifest, driver, pr, entry, tools, prompts } = verifiableDriver({ gates: CATALOG_GATE, rules: [CATALOG_RULE] })
@@ -2095,7 +2095,7 @@ test('checkClaim: the catalog entries that apply follow the manifest criteria, r
 
   assert.deepEqual(placeOf(entry), ['verify', 'running', 'verify'])
   assert.deepEqual(criteriaIds(entry), ['V1', 'V2', 'V3', 'docs-stale', 'tests-fail-first'])
-  assert.deepEqual(entry.verifyCriteria.slice(3), [
+  assert.deepEqual(entry.claim?.criteria.slice(3), [
     { id: 'docs-stale', level: 'required', text: DOCS_STALE },
     { id: 'tests-fail-first', level: 'required', text: BRANCH_TEST },
   ])
@@ -2159,7 +2159,7 @@ test('tick: a missing or invalid catalog is an error of that PR, no verifier sta
   ]) {
     const { manifest, driver, entry, agentCalls } = verifiableDriver({ gates: CATALOG_GATE, rules: [rule] })
     const earlier = VERIFY_CRITERIA.slice(0, 1)
-    entry.verifyCriteria = earlier
+    entry.claim.criteria = earlier
 
     await driver.tick()
 
@@ -2173,7 +2173,7 @@ test('tick: a missing or invalid catalog is an error of that PR, no verifier sta
 
     assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'ci'])
     assert.deepEqual(entry.attempts, CLAIMED.attempts)
-    assert.equal(entry.verifyCriteria, earlier)
+    assert.equal(entry.claim?.criteria, earlier)
     assert.deepEqual(
       events.filter((event) => event.id === 'A1' && event.kind === 'error'),
       [{ id: 'A1', kind: 'error', error: message, count: 1 }],
@@ -2198,7 +2198,7 @@ test('tick: a catalog that stays missing escalates the PR after five erroring ti
   assert.deepEqual(placeOf(entry), ['pre-verify', 'needs-you', 'errors'])
   assert.equal(entry.status.code, 'errors')
   assert.ok(Number.isFinite(Date.parse(entry.status.since)), entry.status.since)
-  assert.equal(entry.escalationRun, null)
+  assert.equal(entry.status.run, null)
   assert.deepEqual(
     eventsSince(manifest).filter((event) => event.kind === 'escalated'),
     [{ id: 'A1', kind: 'escalated', reason: 'repeated errors' }],
@@ -2233,15 +2233,15 @@ test('verified: a PASS with a failed required criterion is recorded as a FAIL an
 
   await rechecked(setup, criteriaVerdict({ V1: 'fail', V2: 'pass', V3: 'pass' }))
 
-  assert.equal(entry.verdict.verdict, 'FAIL')
-  assert.deepEqual(entry.verdict.blocking, [finding])
-  assert.deepEqual(entry.verdict.criteria, [criterionRecord(0, 'fail'), criterionRecord(1, 'pass'), criterionRecord(2, 'pass')])
-  assert.equal(entry.verdict.summary, 'A finding is still open.')
+  assert.equal(entry.verdicts.at(-1).verdict, 'FAIL')
+  assert.deepEqual(entry.verdicts.at(-1).blocking, [finding])
+  assert.deepEqual(entry.verdicts.at(-1).criteria, [criterionRecord(0, 'fail'), criterionRecord(1, 'pass'), criterionRecord(2, 'pass')])
+  assert.equal(entry.verdicts.at(-1).summary, 'A finding is still open.')
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.fixReason, 'verifier findings')
-  assert.equal(entry.verified, null)
+  assert.equal(entry.fix?.text, 'verifier findings')
+  assert.equal(entry.verification ?? null, null)
   assert.deepEqual(entry.findings.items, [{ id: 'F1', text: finding, answer: null }])
-  assert.ok(entry.fixNote.includes(`Blocking findings:\n- F1: ${finding}\n`), entry.fixNote)
+  assert.ok(entry.fix?.note.includes(`Blocking findings:\n- F1: ${finding}\n`), entry.fix?.note)
 
   const events = eventsSince(manifest)
 
@@ -2251,7 +2251,7 @@ test('verified: a PASS with a failed required criterion is recorded as a FAIL an
   )
 
   assert.equal(events[0].result, 'PASS', "verify-done keeps the verifier's own verdict")
-  assert.deepEqual(events.slice(1, 4), entry.verdict.criteria.map(criterionCheckEvent))
+  assert.deepEqual(events.slice(1, 4), entry.verdicts.at(-1).criteria.map(criterionCheckEvent))
 })
 
 test("verified: a criterion finding comes after the verifier's own findings, which keep F1 and on", async () => {
@@ -2261,14 +2261,14 @@ test("verified: a criterion finding comes after the verifier's own findings, whi
 
   await rechecked(setup, criteriaVerdict({ V1: 'pass', V2: 'fail', V3: 'pass' }, { verdict: 'FAIL', blocking: [NEW_FINDING] }))
 
-  assert.equal(entry.verdict.verdict, 'FAIL')
-  assert.deepEqual(entry.verdict.blocking, [NEW_FINDING, finding])
+  assert.equal(entry.verdicts.at(-1).verdict, 'FAIL')
+  assert.deepEqual(entry.verdicts.at(-1).blocking, [NEW_FINDING, finding])
   assert.deepEqual(entry.findings.items, [
     { id: 'F1', text: NEW_FINDING, answer: null },
     { id: 'F2', text: finding, answer: null },
   ])
 
-  assert.ok(entry.fixNote.includes(`Blocking findings:\n- F1: ${NEW_FINDING}\n- F2: ${finding}\n`), entry.fixNote)
+  assert.ok(entry.fix?.note.includes(`Blocking findings:\n- F1: ${NEW_FINDING}\n- F2: ${finding}\n`), entry.fix?.note)
 })
 
 test('verified: a required criterion the verifier left out or could not verify fails the PASS the same way', async () => {
@@ -2293,10 +2293,10 @@ test('verified: a required criterion the verifier left out or could not verify f
 
     await rechecked(setup, criteriaVerdict(results))
 
-    assert.equal(entry.verdict.verdict, 'FAIL', name)
-    assert.deepEqual(entry.verdict.criteria[0], record, name)
+    assert.equal(entry.verdicts.at(-1).verdict, 'FAIL', name)
+    assert.deepEqual(entry.verdicts.at(-1).criteria[0], record, name)
     assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'], name)
-    assert.equal(entry.fixReason, 'verifier findings', name)
+    assert.equal(entry.fix?.text, 'verifier findings', name)
     assert.deepEqual(entry.findings.items, [{ id: 'F1', text: finding, answer: null }], name)
     assert.deepEqual(eventsSince(manifest)[1], criterionCheckEvent(record), name)
     assert.equal(kindsSince(manifest).at(-1), 'needs-fix', name)
@@ -2311,9 +2311,9 @@ test('verified: a PASS whose only failed criteria are recommended ends verified'
     await rechecked(setup, criteriaVerdict({ V1: 'pass', V2: 'pass', V3: result }))
 
     assert.deepEqual(placeOf(entry), ['merge', 'waiting', 'gate-pending'], result)
-    assert.equal(entry.verdict.verdict, 'PASS', result)
-    assert.deepEqual(entry.verdict.blocking, [], result)
-    assert.deepEqual(entry.verdict.criteria[2], criterionRecord(2, result), result)
+    assert.equal(entry.verdicts.at(-1).verdict, 'PASS', result)
+    assert.deepEqual(entry.verdicts.at(-1).blocking, [], result)
+    assert.deepEqual(entry.verdicts.at(-1).criteria[2], criterionRecord(2, result), result)
     assert.equal(entry.findings, null, result)
     assert.deepEqual(kindsSince(manifest), ['verify-done', 'gate-check', 'gate-check', 'gate-check', 'verified'], result)
     assert.deepEqual(eventsSince(manifest)[3], criterionCheckEvent(criterionRecord(2, result)), result)
@@ -2337,7 +2337,7 @@ test('verified: the criteria gate-check events come after the reset and before t
   await rechecked(touched, criteriaVerdict({ V1: 'fail', V2: 'pass', V3: 'pass' }))
 
   assert.deepEqual(placeOf(touched.entry), ['implement', 'waiting', 'slot'], 'a FAIL is honoured from a touched tree')
-  assert.ok(touched.entry.fixNote.endsWith('(it has been reset):\n?? CLAUDE.local.md'), touched.entry.fixNote)
+  assert.ok(touched.entry.fix?.note.endsWith('(it has been reset):\n?? CLAUDE.local.md'), touched.entry.fix?.note)
   assert.deepEqual(kindsSince(touched.manifest), [
     'verify-done',
     'local-config-removed',
@@ -2355,7 +2355,7 @@ test('verified: the criteria gate-check events come after the reset and before t
   )
 
   assert.deepEqual(placeOf(disputed.entry), ['verify', 'needs-you', 'dispute'])
-  assert.equal(disputed.entry.verdict.verdict, 'FAIL')
+  assert.equal(disputed.entry.verdicts.at(-1).verdict, 'FAIL')
   assert.deepEqual(kindsSince(disputed.manifest), ['verify-done', 'gate-check', 'gate-check', 'gate-check', 'escalated'])
 })
 
@@ -2367,8 +2367,8 @@ test('verified: a verdict without criteria is judged as before and recorded with
     recheckVerdict({ F1: 'resolved', F2: 'wrong' }, { criteria: [{ id: 'V1', result: 'fail', evidence: 'made up' }] }),
   )
 
-  assert.deepEqual(failing.entry.verdict.criteria, [])
-  assert.deepEqual(failing.entry.verdict.blocking, [NEW_FINDING])
+  assert.deepEqual(failing.entry.verdicts.at(-1).criteria, [])
+  assert.deepEqual(failing.entry.verdicts.at(-1).blocking, [NEW_FINDING])
   assert.deepEqual(kindsSince(failing.manifest), ['verify-done', 'needs-fix'])
 
   for (const verifyCriteria of [null, []]) {
@@ -2378,7 +2378,7 @@ test('verified: a verdict without criteria is judged as before and recorded with
     await rechecked(passing, agentResult({ output }))
 
     assert.deepEqual(placeOf(passing.entry), ['merge', 'waiting', 'gate-pending'])
-    assert.deepEqual(passing.entry.verdict.criteria, [])
+    assert.deepEqual(passing.entry.verdicts.at(-1).criteria, [])
     assert.deepEqual(kindsSince(passing.manifest), ['verify-done', 'verified'])
   }
 })
@@ -2401,7 +2401,7 @@ test('verified: a manifest reload while the verifier runs changes nothing, the c
   )
 
   assert.deepEqual(placeOf(removed.entry), ['implement', 'waiting', 'slot'])
-  assert.equal(removed.entry.verdict.verdict, 'FAIL')
+  assert.equal(removed.entry.verdicts.at(-1).verdict, 'FAIL')
   assert.deepEqual(removed.entry.findings.items, [
     { id: 'F1', text: `V1 (required criterion): ${BRANCH_TEST} lib/a.mjs:12 adds a branch with no test.`, answer: null },
   ])
@@ -2417,7 +2417,7 @@ test('verified: a manifest reload while the verifier runs changes nothing, the c
   await added.driver.onDone(added.pr, 'verify', agentResult({ output: { ...pass, criteria: [] } }), { sha: SHA, run: 'A1-02-verify' })
 
   assert.deepEqual(placeOf(added.entry), ['merge', 'waiting', 'gate-pending'])
-  assert.deepEqual(added.entry.verdict.criteria, [])
+  assert.deepEqual(added.entry.verdicts.at(-1).criteria, [])
 })
 
 test('verified: after a criterion FAIL the next verifier re-checks the criterion finding', async () => {
@@ -2441,7 +2441,7 @@ test('note: on a PR escalated over a dispute, the findings go to a fix run with 
   await rechecked(setup, recheckVerdict({ F1: 'resolved', F2: 'open' }))
 
   const dispute = entry.lastError
-  const findings = entry.fixNote
+  const findings = entry.status.note
 
   assert.deepEqual(apply(manifest, driver, { cmd: 'note', id: 'A1', text: 'Document the flag in the README.' }), [
     { id: 'A1', kind: 'needs-fix', reason: 'verifier findings' },
@@ -2449,15 +2449,23 @@ test('note: on a PR escalated over a dispute, the findings go to a fix run with 
   ])
 
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.equal(entry.fixReason, 'verifier findings')
-  assert.equal(entry.fixNote, findings)
+  assert.equal(entry.fix?.text, 'verifier findings')
+  assert.equal(entry.fix?.note, findings)
   assert.ok(findings.includes(`- F1: ${NEW_FINDING}`), findings)
-  assert.equal(entry.pendingNote, 'Document the flag in the README.')
+  assert.equal(entry.notes.queued, 'Document the flag in the README.')
   assert.equal(entry.attempts.fix, 3)
   assert.match(dispute, /^the verifier still finds F2 open, which the implementer disputed: The retry flag is not documented\./)
   assert.deepEqual(
-    entry.noteHistory.map(({ at: _, ...note }) => note),
-    [{ by: 'maintainer', kind: 'disputed finding', question: dispute, text: 'Document the flag in the README.', run: null }],
+    entry.notes.records.map(({ at: _, ...note }) => note),
+    [
+      {
+        by: 'maintainer',
+        channel: 'inbox',
+        text: 'Document the flag in the README.',
+        answers: { kind: 'disputed finding', question: dispute },
+        run: null,
+      },
+    ],
   )
 
   assert.ok(
@@ -2500,7 +2508,7 @@ test('verifier run: pass on the claimed head, tree untouched', async () => {
   await rechecked(setup, recheckVerdict(RECHECKED, PASS))
 
   assert.deepEqual(placeOf(setup.entry), ['merge', 'waiting', 'gate-pending'])
-  assert.equal(setup.entry.verified.sha, SHA)
+  assert.equal(setup.entry.verification.sha, SHA)
 })
 
 test('verifier run: pass, a note waits in the queue', async () => {
@@ -2509,7 +2517,7 @@ test('verifier run: pass, a note waits in the queue', async () => {
   await rechecked(setup, recheckVerdict(RECHECKED, PASS))
 
   assert.deepEqual(placeOf(setup.entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([setup.entry.fix.reason, setup.entry.verified], ['maintainer-note', null])
+  assert.deepEqual([setup.entry.fix.reason, setup.entry.verification ?? null], ['maintainer-note', null])
 })
 
 test('verifier run: fail, or a required criterion that does not pass', async () => {
@@ -2541,7 +2549,10 @@ test('verifier run: pass-discarded', async () => {
   await rechecked(setup, recheckVerdict(RECHECKED, PASS))
 
   assert.deepEqual(placeOf(setup.entry), ['verify', 'waiting', 'slot'])
-  assert.deepEqual([setup.entry.reportUnchecked, setup.entry.implementCutOff, setup.entry.verified], [false, false, null])
+  assert.deepEqual(
+    [setup.entry.reportUnchecked, setup.entry.fix?.firstRun ?? false, setup.entry.verification ?? null],
+    [false, false, null],
+  )
 })
 
 test('verifier run: stale', async () => {
@@ -2559,7 +2570,7 @@ test('verifier run: failed', async () => {
   await rechecked(setup, agentResult({ ok: false, output: null, error: 'error_during_execution' }))
 
   assert.deepEqual(placeOf(setup.entry), ['verify', 'waiting', 'backoff'])
-  assert.equal(setup.entry.status.until, setup.entry.retryAfter)
+  assert.equal(setup.entry.status.until, setup.entry.backoff.until)
 })
 
 test('verified: a note queued while the verifier ran goes to a fix when its PASS is discarded from a touched tree', async () => {
@@ -2577,5 +2588,5 @@ test('verified: a note queued while the verifier ran goes to a fix when its PASS
 
   assert.deepEqual(kindsSince(manifest).slice(-3), ['verify-done', 'verifier-touched-tree', 'needs-fix'])
   assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fixReason], ['maintainer-note', 'answer from the maintainer'])
+  assert.deepEqual([entry.fix.reason, entry.fix?.text], ['maintainer-note', 'answer from the maintainer'])
 })

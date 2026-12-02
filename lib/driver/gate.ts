@@ -1,8 +1,7 @@
 import * as transitions from '../transitions.ts'
-import type { PrEntry } from '../transitions.ts'
 import { newFindings, readAfterVerification } from '../review.ts'
 import type { ReviewRead } from '../review.ts'
-import type { DeepReadonly, Hold, IsoTime, NeedsYouCode } from '../state.ts'
+import type { DeepReadonly, GateVerdict, Hold, IsoTime, NeedsYouCode } from '../state.ts'
 import { blockForCodeScanning, gateCheck, noticeCodeScanning, reviewCheck, storedReview, unsuccessfulRun } from './claims.ts'
 import type { ClaimEntry, ClaimFacts, ExternalFindings, ReviewRun } from './claims.ts'
 import type { RunPr } from './runs.ts'
@@ -30,7 +29,6 @@ const FIX_REASONS: ReadonlyMap<string, string> = new Map([
 const REVIEW_ERROR_LENGTH = 300
 
 type Say = (id: string, kind: string, detail?: object, message?: string | null) => void
-type StoredVerdict = NonNullable<PrEntry['gate']>
 
 export interface GatePr extends RunPr {
   priority: number
@@ -104,7 +102,7 @@ export interface GateContext {
     options: { reads: unknown },
   ) => Promise<GateFacts>
   judge: (manifest: GateManifest, pr: GatePr, entry: GateEntry, facts: GateFacts) => Verdict
-  currentGate: (entry: GateEntry) => DeepReadonly<StoredVerdict> | null
+  currentGate: (entry: GateEntry) => DeepReadonly<GateVerdict> | null
   approvalChannel: (manifest: GateManifest, author: string | null | undefined) => 'github' | 'inbox' | null
   githubApproval: (manifest: GateManifest, entry: GateEntry, facts: GateFacts) => { approved: boolean; by?: string | null }
   codeScanningNote: (manifest: GateManifest, reasons: string[]) => string
@@ -135,7 +133,7 @@ function candidate({ ledger, running }: GateContext, pr: GatePr): boolean {
   const status = entry.status
   const waitsForYou = status?.kind === 'needs-you' && listed(NOT_JUDGED, status.code)
 
-  return entry.stage === 'merge' && !waitsForYou && !running.has(pr.id) && !entry.feedbackWaiting
+  return entry.stage === 'merge' && !waitsForYou && !running.has(pr.id) && !entry.feedback.waiting
 }
 
 export async function mergeNext(context: GateContext): Promise<void> {
@@ -193,16 +191,16 @@ function noticeGithubApproval(context: GateContext, pr: GatePr, entry: GateEntry
 
   // Cleared even on a held PR, so the next approval gets its own notice
   // and a full window.
-  if (!approval.approved && entry.approved?.channel === 'github') {
+  if (!approval.approved && entry.approval?.channel === 'github') {
     transitions.githubApprovalWithdrawn(entry)
     return
   }
 
-  if (entry.hold || !approval.approved || entry.verified?.patchId !== facts.patchId) {
+  if (entry.hold || !approval.approved || transitions.verificationOf(entry)?.patchId !== facts.patchId) {
     return
   }
 
-  if (entry.approved?.channel === 'github' && entry.approved.patchId === facts.patchId) {
+  if (entry.approval?.channel === 'github' && entry.approval.patchId === facts.patchId) {
     return
   }
 
@@ -221,7 +219,7 @@ function noticeGithubApproval(context: GateContext, pr: GatePr, entry: GateEntry
 // GitHub, or null. A held PR waits for its release, as a GitHub approval does.
 // A head that sync has not aligned with the approval yet waits for the next tick.
 function owedReview({ manifest }: GateContext, entry: GateEntry, facts: GateFacts): { number: number; sha: string } | null {
-  const { approved } = entry
+  const approved = entry.approval
 
   if (manifest.policy.merge !== 'human' || manifest.policy.approval !== 'inbox') {
     return null
@@ -252,7 +250,7 @@ function messageOf(error: unknown): string {
 function reviewFailed({ say }: GateContext, pr: GatePr, entry: GateEntry, error: string): void {
   const text = error.slice(0, REVIEW_ERROR_LENGTH)
 
-  if (text !== entry.approved?.reviewError) {
+  if (text !== entry.approval?.reviewError) {
     say(pr.id, 'github-review-failed', { error: text })
   }
 
@@ -281,7 +279,7 @@ async function submitApproval(context: GateContext, pr: GatePr, entry: GateEntry
 
   transitions.approvalBy(entry, login)
 
-  if (typeof entry.approved?.review === 'number') {
+  if (typeof entry.approval?.review === 'number') {
     return
   }
 
@@ -313,7 +311,7 @@ async function submitApproval(context: GateContext, pr: GatePr, entry: GateEntry
 async function reviewAfterVerification(context: GateContext, pr: GatePr, entry: GateEntry, facts: GateFacts): Promise<void> {
   const external = context.manifest.gates.verify.externalFindings ?? null
   const run = facts.checks.reviewRun ?? null
-  const { verified } = entry
+  const verified = transitions.verificationOf(entry)
 
   if (!external || facts.pr?.state !== 'OPEN' || !verified || run?.status !== 'completed') {
     return
@@ -423,12 +421,12 @@ export async function mergeCandidate(
   // The prose may change while the cause stays, as a check moving from
   // missing to running. That is not a new event.
   const changed = entry.gate?.action !== verdict.action || entry.gate?.code !== verdict.code
-  const stored: StoredVerdict = {
+  const stored: GateVerdict = {
     ...verdict,
     mergeState: github,
     sha: facts.pr?.headRefOid ?? null,
     at: now(),
-    ...(queuedAfter !== null ? { after: queuedAfter } : {}),
+    after: queuedAfter,
   }
 
   transitions.gateVerdict(entry, stored, facts, now())
@@ -555,7 +553,7 @@ function readyNotice(
 }
 
 // After the merge delay, the merge itself. A dry run leaves it to the maintainer.
-async function mergeApproved(context: GateContext, pr: GatePr, facts: GateFacts, stored: StoredVerdict): Promise<boolean> {
+async function mergeApproved(context: GateContext, pr: GatePr, facts: GateFacts, stored: GateVerdict): Promise<boolean> {
   const { manifest, ledger, say, now } = context
   const entry = ledger.prs[pr.id]
   const head = facts.pr?.headRefOid ?? ''
@@ -564,7 +562,7 @@ async function mergeApproved(context: GateContext, pr: GatePr, facts: GateFacts,
   // A short delay from the first time the driver saw the approval, so one
   // nobody expected can be noticed (both channels notify) and stopped with
   // rollout hold. No record for the current patch means no time has passed.
-  const approvedAt = entry.approved?.patchId === facts.patchId ? entry.approved.at : now()
+  const approvedAt = entry.approval?.patchId === facts.patchId ? entry.approval.at : now()
   const approvedFor = (Date.parse(now()) - Date.parse(approvedAt)) / 1000
 
   if (manifest.policy.merge === 'human' && approvedFor < manifest.policy.mergeDelaySeconds) {
@@ -657,7 +655,7 @@ function recordMerge({ ledger, now }: GateContext, pr: GatePr, mergeSha: string)
   const entry = ledger.prs[pr.id]
   const at = now()
 
-  transitions.toMerged(entry, { mergeSha, merged: { by: 'driver', at, sha: mergeSha, from: 'merge', verified: true } })
+  transitions.toMerged(entry, { merged: { by: 'driver', at, sha: mergeSha, from: 'merge', verified: true } })
   ledger.data.lastMerge = { id: pr.id, sha: mergeSha, at }
 }
 

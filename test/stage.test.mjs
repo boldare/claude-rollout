@@ -2,9 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { STAGE_PREFIX, STATUS_PREFIX, labelChanges, ourLabel, stageLabels } from '../lib/stage.mjs'
 import { at } from './fixtures.mjs'
+import { strictEntry } from './strict-entry.mjs'
 
+// Wrapped, so a read of a member no version 4 entry has throws.
 function entry(stage, status, pr = 11) {
-  return { pr, stage, status: status && { since: at(0), ...status } }
+  return strictEntry({ pr, stage, status: status && { since: at(0), ...status } })
 }
 
 test('stageLabels: the stage and the status code of an open PR', () => {
@@ -33,7 +35,7 @@ test('stageLabels: the stage alone when the status has no code', () => {
 test('stageLabels: nothing for a PR with no number, a merged PR or an entry with no stage', () => {
   assert.deepEqual(stageLabels(entry('implement', { kind: 'running', code: 'implement', run: 'A1-01-implement' }, null)), [])
   assert.deepEqual(stageLabels(entry('brief', { kind: 'waiting', code: 'slot' }, null)), [])
-  assert.deepEqual(stageLabels({ pr: 11, stage: 'merged', status: null }), [])
+  assert.deepEqual(stageLabels(strictEntry({ pr: 11, stage: 'merged', status: null })), [])
   assert.deepEqual(stageLabels({ pr: 11, state: 'verified' }), [])
 })
 

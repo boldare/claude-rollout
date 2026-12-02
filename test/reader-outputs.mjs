@@ -10,7 +10,9 @@ import { loadManifest } from '../lib/manifest.mjs'
 import { migrated } from '../lib/migrations.ts'
 import { delegatePrompt, fixPrompt, implementPrompt, verifyPrompt } from '../lib/prompts.mjs'
 import { traceOf } from '../lib/trace.ts'
+import { briefDriftRead } from '../lib/transitions.ts'
 import { prDetail, prRows, readEvents, runsOf } from '../lib/view.mjs'
+import { strictEntry } from './strict-entry.mjs'
 import { AT, HEAD, MAINTAINER, NOW, PATCH, REVIEW_AT, STOPPED_AT } from './version-three-ledgers.mjs'
 
 // What every reader shows for a rollout directory that test/version-three-ledgers.mjs built: the rows, the detail
@@ -100,22 +102,24 @@ function gateOf(manifest, pr, entry) {
   return { currentGate: currentGate(entry), ...Object.fromEntries(verdicts) }
 }
 
-// Each entry as the driver holds it once it opened the ledger.
+// Each entry as the driver holds it once it opened the ledger. A reader gets it wrapped, so a read of a version 3
+// name throws.
 function driverEntries(manifest, ledger, events) {
   const opened = migrated(ledger, { events, briefs: writtenBriefs(manifest), at: AT })
 
-  return { prs: opened.prs, entryOf: (id) => withDefaults(opened.prs[id]) }
+  return { prs: opened.prs, entryOf: (id) => strictEntry(withDefaults(opened.prs[id])) }
 }
 
+// The implement launch reads the drift into the entry. A copy keeps it out of the other readers.
 function implementPrompts(manifest, { prs, entryOf }) {
   return manifest.all
     .filter((pr) => entryOf(pr.id).stage === 'implement')
     .map((pr) => {
-      const entry = entryOf(pr.id)
+      const entry = structuredClone(withDefaults(prs[pr.id]))
 
-      entry.briefDrift = briefDrift(entry.briefHeads, prs)
+      briefDriftRead(entry, briefDrift(entry.brief.heads, prs))
 
-      return [pr.id, implementPrompt(manifest, pr, entry)]
+      return [pr.id, implementPrompt(manifest, pr, strictEntry(entry))]
     })
 }
 
@@ -129,16 +133,16 @@ function fixPrompts(manifest, { entryOf }) {
     })
     .map((pr) => {
       const entry = entryOf(pr.id)
-      const note = [entry.fixNote, entry.pendingNote].filter(Boolean).join('\n\n')
+      const note = [entry.fix.note, entry.notes.queued].filter(Boolean).join('\n\n')
 
-      return [pr.id, fixPrompt(manifest, pr, entry, { reason: entry.fixReason, note, head: entry.claimedSha, previous: null })]
+      return [pr.id, fixPrompt(manifest, pr, entry, { reason: entry.fix.text, note, head: entry.claim?.sha ?? null, previous: null })]
     })
 }
 
 function verifyPrompts(manifest, { entryOf }) {
   return manifest.all
     .filter((pr) => entryOf(pr.id).stage === 'verify')
-    .map((pr) => [pr.id, verifyPrompt(manifest, pr, entryOf(pr.id), entryOf(pr.id).claimedSha)])
+    .map((pr) => [pr.id, verifyPrompt(manifest, pr, entryOf(pr.id), entryOf(pr.id).claim?.sha ?? null)])
 }
 
 function delegatePrompts(manifest, { entryOf }) {

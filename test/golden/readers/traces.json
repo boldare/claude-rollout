@@ -2297,10 +2297,6 @@
       {
         "field": "approval.by",
         "reason": "the approval holds no login"
-      },
-      {
-        "field": "approval.github_review",
-        "reason": "the approval was recorded before the driver stored its GitHub review"
       }
     ]
   },
