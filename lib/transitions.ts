@@ -1005,7 +1005,7 @@ function verdictStatus(verdict: GateVerdict, facts: VerdictFacts): Unstamped<Mer
     return { kind: 'needs-you', code: 'merge-by-hand', mergeState: verdict.mergeState ?? '' }
   }
 
-  const status = verdict.action === 'wait' ? VERDICT_STATUSES.get(verdict.code) : undefined
+  const status = verdict.action === 'wait' && verdict.code !== null ? VERDICT_STATUSES.get(verdict.code) : undefined
 
   return status ? status(verdict, facts) : null
 }

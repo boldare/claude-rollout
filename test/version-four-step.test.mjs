@@ -485,6 +485,13 @@ test('fromVersionThree: gate takes gate with its 7 members, each null when it is
   assert.equal(step(stored('merge')).gate, null)
 })
 
+test('fromVersionThree: a verdict from before the gate named its verdicts keeps a null code through a save', () => {
+  const old = { action: 'merge', reasons: [], mergeState: 'CLEAN', sha: SHA, at: at(10) }
+  const saved = JSON.parse(JSON.stringify(step(stored('merged', { gate: old }))))
+
+  assert.deepEqual(saved.gate, { action: 'merge', code: null, reasons: [], mergeState: 'CLEAN', sha: SHA, at: at(10), after: null })
+})
+
 test('fromVersionThree: claim takes the claimed head and what the claim check kept of it', () => {
   const commands = { sha: SHA, at: at(12), key: 'npm test' }
   const results = { sha: SHA, at: at(12), results: [] }
