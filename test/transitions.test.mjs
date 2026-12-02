@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { freshPr } from '../lib/ledger.mjs'
-import { fromVersionTwo, stateOf, versionTwoPr } from '../lib/migrations.ts'
+import { fromVersionThree, fromVersionTwo, stateOf, versionTwoPr } from '../lib/migrations.ts'
 import {
   answerBrief,
   approvalBy,
@@ -117,13 +117,47 @@ const EARLIER = '2001-02-03T03:00:00.000Z'
 const OPENED = '2001-02-03T02:00:00.000Z'
 const LATER = '2001-02-03T05:00:00.000Z'
 
-// An entry as the migration leaves it: the version 2 fields, migrated at OPENED.
+// An entry as the migrations leave it: the version 2 fields, migrated at OPENED to version 4.
 function entryWith(fields = {}, { briefWritten: written = false, runs = {} } = {}) {
-  return fromVersionTwo({ ...versionTwoPr(), ...fields }, { id: 'P1', briefWritten: written, runs, events: [], at: OPENED })
+  const three = fromVersionTwo({ ...versionTwoPr(), ...fields }, { id: 'P1', briefWritten: written, runs, events: [], at: OPENED })
+
+  return fromVersionThree(three, { id: 'P1', runs })
 }
 
+// A version 2 verification, as entryWith takes it.
 function verification(sha = SHA) {
   return { sha, patchId: 'patch-1', at: EARLIER }
+}
+
+// The version 4 verification entryWith makes of it. No run record proves its verifier.
+function verificationFour(sha = SHA) {
+  return { sha, at: EARLIER, patchId: 'patch-1', run: null }
+}
+
+// The entry without the members a stage it left owned.
+function without(entry, ...members) {
+  const copy = { ...entry }
+
+  for (const member of members) {
+    delete copy[member]
+  }
+
+  return copy
+}
+
+// A claim of the head with the defaults of the step from version 3.
+function claimOf(sha, fields = {}) {
+  return {
+    sha,
+    at: null,
+    ciPendingSince: null,
+    outOfScope: [],
+    workflowFiles: [],
+    criteria: null,
+    commands: null,
+    results: null,
+    ...fields,
+  }
 }
 
 function slot(since = AT) {
@@ -134,8 +168,8 @@ function ciAt(sha, since = AT) {
   return { kind: 'waiting', code: 'ci', sha, missing: [], pending: [], since }
 }
 
-function noReport(since = AT) {
-  return { reason: 'no-report', note: '', since }
+function noReport(since = AT, firstRun = false) {
+  return { reason: 'no-report', text: '', note: '', since, firstRun }
 }
 
 function question(kind, text, evidence, run) {
@@ -162,13 +196,10 @@ test('transitions: toFix sends the PR to a fix and drops the verification', () =
   toFix(entry, 'merge gate', 'CI is red', { code: 'ci-red', at: AT })
 
   assert.deepEqual(entry, {
-    ...before,
-    fixReason: 'merge gate',
-    fixNote: 'CI is red',
-    verified: null,
+    ...without(before, 'verification'),
     stage: 'implement',
     status: slot(),
-    fix: { reason: 'ci-red', note: 'CI is red', since: AT },
+    fix: { reason: 'ci-red', text: 'merge gate', note: 'CI is red', since: AT, firstRun: false },
   })
 })
 
@@ -187,7 +218,7 @@ test('transitions: joinFix adds a note under the note of the fix', () => {
 
   joinFix(entry, 'second')
 
-  assert.deepEqual(entry, { ...before, fixNote: 'first\n\nsecond', fix: { ...before.fix, note: 'first\n\nsecond' } })
+  assert.deepEqual(entry, { ...before, fix: { ...before.fix, note: 'first\n\nsecond' } })
 })
 
 test('transitions: joinFix starts from an empty note when the fix has none', () => {
@@ -196,7 +227,16 @@ test('transitions: joinFix starts from an empty note when the fix has none', () 
 
   joinFix(entry, 'second')
 
-  assert.deepEqual(entry, { ...before, fixNote: '\n\nsecond', fix: { ...before.fix, note: '\n\nsecond' } })
+  assert.deepEqual(entry, { ...before, fix: { ...before.fix, note: '\n\nsecond' } })
+})
+
+test('transitions: joinFix changes nothing on a PR that owes no fix', () => {
+  const entry = entryWith({ state: 'verifying', pr: 7, claimedSha: SHA })
+  const before = structuredClone(entry)
+
+  joinFix(entry, 'second')
+
+  assert.deepEqual(entry, before)
 })
 
 test('transitions: answerBrief records the answer and sends the PR back to its brief', () => {
@@ -214,10 +254,13 @@ test('transitions: answerBrief records the answer and sends the PR back to its b
 
   assert.deepEqual(entry, {
     ...before,
-    briefAnswers: [
-      { question: 'Earlier?', answer: 'yes' },
-      { question: 'Which file?', answer: 'lib/a.mjs' },
-    ],
+    brief: {
+      ...before.brief,
+      answers: [
+        { question: 'Earlier?', answer: 'yes' },
+        { question: 'Which file?', answer: 'lib/a.mjs' },
+      ],
+    },
     attempts: { ...before.attempts, brief: 1 },
     stage: 'brief',
     status: slot(),
@@ -231,11 +274,19 @@ test('transitions: answerBrief keeps the brief attempts at 0', () => {
   answerBrief(entry, null, 'write it from the plan', AT)
 
   assert.deepEqual(entry, {
-    ...before,
-    briefAnswers: [{ question: null, answer: 'write it from the plan' }],
+    ...without(before, 'fix'),
+    brief: { ...before.brief, answers: [{ question: null, answer: 'write it from the plan' }] },
     stage: 'brief',
     status: slot(),
   })
+})
+
+test('transitions: a PR with a number that goes back to brief keeps its number', () => {
+  const entry = entryWith({ state: 'fixing', pr: 7, fixReason: 'CI is red', fixNote: 'the test fails' })
+
+  toBlocked(entry, { kind: 'brief-questions', question: 'Which file?', evidence: '', run: 'P1-02-fix' }, { at: AT })
+
+  assert.deepEqual([entry.stage, entry.pr, Object.hasOwn(entry, 'fix')], ['brief', 7, false])
 })
 
 test('transitions: toPending sends the PR back to pending', () => {
@@ -257,7 +308,7 @@ test('transitions: briefWaits gives the brief attempt back and remembers the hea
   assert.deepEqual(entry, {
     ...before,
     attempts: { ...before.attempts, brief: 0 },
-    previewConflict: `P0@${SHA}`,
+    brief: { ...before.brief, previewConflict: `P0@${SHA}` },
     stage: 'brief',
     status: { kind: 'waiting', code: 'dependencies-merge', heads, since: AT },
   })
@@ -271,7 +322,7 @@ test('transitions: briefWaits keeps the brief attempts at 0', () => {
 
   assert.deepEqual(entry, {
     ...before,
-    previewConflict: `P0@${SHA}`,
+    brief: { ...before.brief, previewConflict: `P0@${SHA}` },
     stage: 'brief',
     status: { kind: 'waiting', code: 'dependencies-merge', heads: [], since: AT },
   })
@@ -282,6 +333,7 @@ test('transitions: briefWritten records the brief and sends the PR back to pendi
     state: 'briefing',
     previewConflict: `P1@${OLD_SHA}`,
     briefAnswers: [{ question: 'Which file?', answer: 'lib/a.mjs' }],
+    briefDrift: [{ id: 'P0', sha: OLD_SHA }],
     failStreak: 2,
   })
 
@@ -292,12 +344,8 @@ test('transitions: briefWritten records the brief and sends the PR back to pendi
 
   assert.deepEqual(entry, {
     ...before,
-    briefScope: ['lib/a.mjs'],
-    briefHeads: heads,
-    previewConflict: null,
-    briefAt: AT,
-    briefAnswers: [],
-    failStreak: 0,
+    brief: { scope: ['lib/a.mjs'], heads, drift: [{ id: 'P0', sha: OLD_SHA }], answers: [], previewConflict: null },
+    backoff: { ...before.backoff, failures: 0 },
     stage: 'implement',
     status: slot(),
     fix: null,
@@ -315,16 +363,17 @@ test('transitions: runStarted puts the PR in the running status of its role', ()
   for (const [role, [stage, status]] of Object.entries(started)) {
     const entry = entryWith({ state: 'pending' })
     const before = structuredClone(entry)
+    const fix = stage === 'implement' ? { fix: null } : {}
 
     runStarted(entry, role, { at: AT, sha: SHA })
 
-    assert.deepEqual(entry, { ...before, stage, status, fix: null }, role)
+    assert.deepEqual(entry, { ...before, stage, status, ...fix }, role)
   }
 })
 
 test('transitions: runStarted for a fix runs under the reason of the fix and keeps it', () => {
   const entry = entryWith({ state: 'needs_fix', pr: 7, fixReason: 'CI is red', fixNote: 'the test fails' })
-  const fix = { reason: 'ci-red', note: 'the test fails', since: OPENED }
+  const fix = { reason: 'ci-red', text: 'CI is red', note: 'the test fails', since: OPENED, firstRun: false }
 
   runStarted(entry, 'fix', { at: AT })
 
@@ -358,6 +407,14 @@ test('transitions: runFailed interrupts the PR with the role of the run', () => 
   assert.deepEqual(entry, { ...before, status: slot(), fix: noReport() })
 })
 
+test('transitions: runFailed of a first implement run owes a no-report fix that names it', () => {
+  const entry = entryWith({ state: 'implementing' })
+
+  runFailed(entry, 'implement', AT)
+
+  assert.deepEqual([entry.stage, entry.fix], ['implement', noReport(AT, true)])
+})
+
 test("transitions: runFailed keeps a fix run's fix, its reason and its note, and the PR owes that fix again", () => {
   const entry = entryWith({ state: 'fixing', pr: 7, sessionId: 'session-1', fixReason: 'verifier findings', fixNote: 'F1: the flag.' })
   const before = structuredClone(entry)
@@ -365,7 +422,13 @@ test("transitions: runFailed keeps a fix run's fix, its reason and its note, and
   runFailed(entry, 'fix', AT)
 
   assert.deepEqual(entry, { ...before, status: slot() })
-  assert.deepEqual(entry.fix, { reason: 'verifier-findings', note: 'F1: the flag.', since: OPENED })
+  assert.deepEqual(entry.fix, {
+    reason: 'verifier-findings',
+    text: 'verifier findings',
+    note: 'F1: the flag.',
+    since: OPENED,
+    firstRun: false,
+  })
 })
 
 test('transitions: runFailed keeps a fix in back-off while it lasts', () => {
@@ -384,7 +447,7 @@ test('transitions: runFailed rests a brief and a verify run on their own stage, 
 
   runFailed(brief, 'brief', AT)
 
-  assert.deepEqual([brief.stage, brief.status, brief.fix], ['brief', slot(), null])
+  assert.deepEqual([brief.stage, brief.status, Object.hasOwn(brief, 'fix')], ['brief', slot(), false])
 
   const verify = entryWith({ state: 'verifying', pr: 7, claimedSha: SHA, retryAfter: LATER, failStreak: 1 })
 
@@ -400,11 +463,10 @@ test('transitions: reportWaits parks the READY report for a later tick', () => {
   reportWaits(entry, AT)
 
   assert.deepEqual(entry, {
-    ...before,
+    ...without(before, 'fix'),
     reportUnchecked: true,
     stage: 'pre-verify',
     status: { kind: 'waiting', code: 'github', since: AT },
-    fix: null,
   })
 })
 
@@ -417,6 +479,15 @@ test('transitions: reportUsed drops the mark of the parked report and keeps the 
   assert.deepEqual(entry, { ...before, reportUnchecked: false })
 })
 
+test('transitions: reportUsed ends the mark of a cut-off first implement run', () => {
+  const entry = entryWith({ state: 'implementing' })
+
+  runFailed(entry, 'implement', AT)
+  reportUsed(entry)
+
+  assert.deepEqual(entry.fix, noReport(AT, false))
+})
+
 test('transitions: toClaimed records the claim of a READY report', () => {
   const entry = entryWith({ state: 'implementing', ciPendingSince: EARLIER, verified: verification(OLD_SHA) })
   const before = structuredClone(entry)
@@ -424,16 +495,30 @@ test('transitions: toClaimed records the claim of a READY report', () => {
   toClaimed(entry, { pr: 7, sha: SHA, at: AT })
 
   assert.deepEqual(entry, {
-    ...before,
+    ...without(before, 'fix'),
     pr: 7,
-    claimedSha: SHA,
-    claimedAt: AT,
-    ciPendingSince: null,
-    verified: null,
+    claim: claimOf(SHA, { at: AT }),
     stage: 'pre-verify',
     status: ciAt(SHA),
-    fix: null,
   })
+})
+
+test('transitions: toClaimed on a claimed entry keeps the lists of the last head until the claim check writes them', () => {
+  const entry = entryWith({
+    state: 'ready_claimed',
+    pr: 7,
+    claimedSha: OLD_SHA,
+    claimedAt: EARLIER,
+    ciPendingSince: EARLIER,
+    outOfScope: ['docs/a.md'],
+    workflowFiles: ['.github/workflows/ci.yml'],
+  })
+
+  const before = structuredClone(entry)
+
+  toClaimed(entry, { pr: 7, sha: SHA, at: AT })
+
+  assert.deepEqual(entry.claim, { ...before.claim, sha: SHA, at: AT, ciPendingSince: null })
 })
 
 test('transitions: claimNewHead claims the new head and drops the verification and the approval', () => {
@@ -452,12 +537,9 @@ test('transitions: claimNewHead claims the new head and drops the verification a
   claimNewHead(entry, { sha: SHA, at: AT })
 
   assert.deepEqual(entry, {
-    ...before,
-    verified: null,
-    approved: null,
-    claimedSha: SHA,
-    claimedAt: AT,
-    ciPendingSince: null,
+    ...without(before, 'verification'),
+    approval: null,
+    claim: { ...before.claim, sha: SHA, at: AT, ciPendingSince: null },
     stage: 'pre-verify',
     status: ciAt(SHA),
   })
@@ -476,7 +558,7 @@ test('transitions: claimMoved claims the new head, drops the review of the old o
 
   claimMoved(entry, { sha: SHA, at: AT })
 
-  assert.deepEqual(entry, { ...before, claimedSha: SHA, claimedAt: AT, ciPendingSince: null, review: null })
+  assert.deepEqual(entry, { ...before, claim: { ...before.claim, sha: SHA, at: AT, ciPendingSince: null }, review: null })
 })
 
 test('transitions: claimMoved leaves an entry with no review without one', () => {
@@ -485,8 +567,16 @@ test('transitions: claimMoved leaves an entry with no review without one', () =>
 
   claimMoved(entry, { sha: SHA, at: AT })
 
-  assert.deepEqual(entry, { ...before, claimedSha: SHA, claimedAt: AT, ciPendingSince: null })
-  assert.equal(Object.hasOwn(entry, 'review'), false)
+  assert.deepEqual(entry, { ...before, claim: { ...before.claim, sha: SHA, at: AT, ciPendingSince: null } })
+  assert.equal(entry.review, null)
+})
+
+test('transitions: claimMoved on an entry with no claim makes one with the defaults of the step', () => {
+  const entry = entryWith({ state: 'implementing' })
+
+  claimMoved(entry, { sha: SHA, at: AT })
+
+  assert.deepEqual(entry.claim, claimOf(SHA, { at: AT }))
 })
 
 test('transitions: reviewRead stores the review of the head and changes nothing else', () => {
@@ -590,7 +680,7 @@ test('transitions: candidatesSent with no key writes nothing', () => {
   candidatesSent(entry, [])
 
   assert.deepEqual(entry, before)
-  assert.equal(Object.hasOwn(entry, 'reviewMemory'), false)
+  assert.equal(entry.reviewMemory, null)
 
   entry.reviewMemory = { sent: ['first'], refuted: [] }
   candidatesSent(entry, [])
@@ -656,7 +746,7 @@ test('transitions: candidatesRefuted with no record writes nothing', () => {
   candidatesRefuted(entry, [])
 
   assert.deepEqual(entry, before)
-  assert.equal(Object.hasOwn(entry, 'reviewMemory'), false)
+  assert.equal(entry.reviewMemory, null)
 
   entry.reviewMemory = { sent: ['first'], refuted: [refutation('first')] }
   candidatesRefuted(entry, [])
@@ -693,28 +783,37 @@ test('transitions: verifyAgain sends the PR back to its claim', () => {
   assert.deepEqual(entry, { ...before, stage: 'pre-verify', status: ciAt(SHA) })
 })
 
-test('transitions: toVerified binds the verification to the claimed patch and clears the findings', () => {
+test('transitions: toVerified binds the verification to the patch and the run that passed it, and clears the findings', () => {
   const entry = entryWith({
     state: 'verifying',
     pr: 7,
     claimedSha: SHA,
-    claimPatchId: 'patch-2',
+    patchSinceId: 'patch-2',
+    patchSince: EARLIER,
     attempts: { implement: 1, fix: 1, verify: 2, brief: 0 },
     findings: { items: [{ id: 'F1', text: 'a finding' }] },
   })
 
   const before = structuredClone(entry)
 
-  toVerified(entry, { sha: SHA, at: AT })
+  toVerified(entry, { sha: SHA, at: AT, run: 'P1-03-verify' })
 
   assert.deepEqual(entry, {
     ...before,
-    verified: { sha: SHA, patchId: 'patch-2', at: AT },
+    verification: { sha: SHA, at: AT, patchId: 'patch-2', run: 'P1-03-verify' },
     attempts: { ...before.attempts, verify: 0 },
     findings: null,
     stage: 'merge',
     status: { kind: 'waiting', code: 'gate-pending', since: AT },
   })
+})
+
+test('transitions: toVerified with no patch read records a verification with no patch id', () => {
+  const entry = entryWith({ state: 'verifying', pr: 7, claimedSha: SHA })
+
+  toVerified(entry, { sha: SHA, at: AT, run: null })
+
+  assert.deepEqual(entry.verification, { sha: SHA, at: AT, patchId: null, run: null })
 })
 
 test('transitions: toBlocked blocks the PR on the record it is given', () => {
@@ -757,7 +856,7 @@ test('transitions: toBlocked puts each kind of question on its stage and code', 
 
     assert.deepEqual(entry.status, { kind: 'needs-you', code, question: asked, since: AT })
     assert.equal(entry.stage, stage, blocked.kind)
-    assert.deepEqual(entry.fix, stage === 'implement' ? fix : null, blocked.kind)
+    assert.deepEqual(entry.fix, stage === 'implement' ? fix : undefined, blocked.kind)
   }
 })
 
@@ -776,6 +875,7 @@ test('transitions: toBlocked puts the driver code scanning block on its alerts, 
 
   assert.equal(verified.stage, 'merge')
   assert.equal(verified.status.code, 'code-scanning-alerts')
+  assert.deepEqual(verified.verification, verificationFour())
 })
 
 test('transitions: toBlocked keeps a closed PR on its stage, and one still on its brief goes to implement', () => {
@@ -790,11 +890,22 @@ test('transitions: toBlocked keeps a closed PR on its stage, and one still on it
 
     toBlocked(entry, closed, { at: AT })
 
-    assert.deepEqual([entry.stage, entry.status], [stage, { kind: 'needs-you', code: 'closed', since: AT }], fields.state)
+    assert.deepEqual([entry.stage, entry.status], [stage, { kind: 'needs-you', code: 'closed', from: null, since: AT }], fields.state)
   }
 })
 
-test('transitions: toBlocked records the code and the reasons of a gate block', () => {
+test('transitions: a close on merge keeps the verification, and one from brief owes no fix', () => {
+  const verified = entryWith({ state: 'verified', pr: 7, claimedSha: SHA, verified: verification() })
+  const pending = entryWith({ state: 'pending', pr: 7 })
+
+  toClosed(verified, CLOSE)
+  toClosed(pending, CLOSE)
+
+  assert.deepEqual(verified.verification, verificationFour())
+  assert.deepEqual([pending.stage, pending.fix], ['implement', null])
+})
+
+test('transitions: toBlocked records the code and the reasons of a gate block, and keeps the verification', () => {
   const entry = entryWith({ state: 'verified', pr: 7, claimedSha: SHA, verified: verification() })
   const gate = { action: 'block', code: 'draft', reasons: ['PR is a draft'] }
 
@@ -802,6 +913,7 @@ test('transitions: toBlocked records the code and the reasons of a gate block', 
 
   assert.equal(entry.stage, 'merge')
   assert.deepEqual(entry.status, { kind: 'needs-you', code: 'gate-blocked', gate: 'draft', reasons: ['PR is a draft'], since: AT })
+  assert.deepEqual(entry.verification, verificationFour())
 })
 
 test('transitions: escalateExhausted escalates a PR out of fix attempts', () => {
@@ -812,9 +924,8 @@ test('transitions: escalateExhausted escalates a PR out of fix attempts', () => 
 
   assert.deepEqual(entry, {
     ...before,
-    escalationRun: 'P1-04-fix',
     lastError: 'fix attempts exhausted (3)',
-    status: { kind: 'needs-you', code: 'attempts-exhausted', role: 'fix', limit: 3, since: AT },
+    status: { kind: 'needs-you', code: 'attempts-exhausted', role: 'fix', limit: 3, run: 'P1-04-fix', since: AT },
   })
 })
 
@@ -826,9 +937,8 @@ test('transitions: escalateExhausted escalates a PR out of brief attempts', () =
 
   assert.deepEqual(entry, {
     ...before,
-    escalationRun: null,
     lastError: 'brief attempts exhausted (2)',
-    status: { kind: 'needs-you', code: 'attempts-exhausted', role: 'brief', limit: 2, since: AT },
+    status: { kind: 'needs-you', code: 'attempts-exhausted', role: 'brief', limit: 2, run: null, since: AT },
   })
 })
 
@@ -846,12 +956,16 @@ test('transitions: escalateDispute escalates an upheld dispute and keeps the fin
 
   assert.deepEqual(entry, {
     ...before,
-    escalationRun: 'P1-03-verify',
-    verified: null,
-    fixReason: 'verifier findings',
-    fixNote: 'F1: still open',
     lastError: 'the verifier still finds F1 open',
-    status: { kind: 'needs-you', code: 'dispute', findings: ['F1'], text: 'the verifier still finds F1 open', since: AT },
+    status: {
+      kind: 'needs-you',
+      code: 'dispute',
+      findings: ['F1'],
+      text: 'the verifier still finds F1 open',
+      run: 'P1-03-verify',
+      note: 'F1: still open',
+      since: AT,
+    },
   })
 })
 
@@ -863,9 +977,23 @@ test('transitions: escalateErrors escalates a PR after repeated errors', () => {
 
   assert.deepEqual(entry, {
     ...before,
-    escalationRun: 'P1-02-implement',
-    status: { kind: 'needs-you', code: 'errors', error: 'GitHub answered 502 Bad Gateway for PR #7', count: 5, since: AT },
+    status: {
+      kind: 'needs-you',
+      code: 'errors',
+      error: 'GitHub answered 502 Bad Gateway for PR #7',
+      count: 5,
+      run: 'P1-02-implement',
+      since: AT,
+    },
   })
+})
+
+test('transitions: escalateErrors on merge keeps the verification', () => {
+  const entry = entryWith({ state: 'verified', pr: 7, claimedSha: SHA, verified: verification(), lastError: 'HTTP 502', tickErrors: 5 })
+
+  escalateErrors(entry, { at: AT, run: null })
+
+  assert.deepEqual([entry.stage, entry.status.code, entry.verification], ['merge', 'errors', verificationFour()])
 })
 
 const QUESTION_STATUS = {
@@ -877,8 +1005,8 @@ const QUESTION_STATUS = {
 
 const CLOSE = { at: AT, text: 'PR #7 was closed on GitHub.' }
 
-test('transitions: toClosed keeps a needs-you status whole in closedFrom, and the fix the PR owes', () => {
-  const fix = { reason: 'verifier-findings', note: '<findings>', since: OPENED }
+test('transitions: toClosed keeps a needs-you status whole in from, and the fix the PR owes', () => {
+  const fix = { reason: 'verifier-findings', text: 'verifier findings', note: '<findings>', since: OPENED, firstRun: false }
   const entry = entryWith({ state: 'needs_fix', pr: 7 })
 
   entry.status = QUESTION_STATUS
@@ -886,8 +1014,24 @@ test('transitions: toClosed keeps a needs-you status whole in closedFrom, and th
 
   toClosed(entry, CLOSE)
 
-  assert.deepEqual([entry.stage, entry.status, entry.fix], ['implement', { kind: 'needs-you', code: 'closed', since: AT }, fix])
-  assert.deepEqual(entry.closedFrom, QUESTION_STATUS)
+  assert.deepEqual(
+    [entry.stage, entry.status, entry.fix],
+    ['implement', { kind: 'needs-you', code: 'closed', from: QUESTION_STATUS, since: AT }, fix],
+  )
+})
+
+test('transitions: toClosed keeps an escalation with the members it gained', () => {
+  const entry = entryWith({ state: 'ready_claimed', pr: 7, lastError: 'HTTP 502', tickErrors: 5 })
+
+  escalateErrors(entry, { at: EARLIER, run: 'P1-02-implement' })
+
+  const escalated = structuredClone(entry.status)
+
+  toClosed(entry, CLOSE)
+  toReopened(entry, LATER)
+
+  assert.deepEqual(entry.status, escalated)
+  assert.equal(escalated.run, 'P1-02-implement')
 })
 
 test('transitions: toClosed keeps nothing from a waiting status, and a PR on its brief closes on implement', () => {
@@ -899,7 +1043,7 @@ test('transitions: toClosed keeps nothing from a waiting status, and a PR on its
 
     toClosed(entry, CLOSE)
 
-    assert.deepEqual([entry.stage, entry.status.code, entry.closedFrom], [stage, 'closed', null], fields.state)
+    assert.deepEqual([entry.stage, entry.status.code, entry.status.from], [stage, 'closed', null], fields.state)
   }
 })
 
@@ -910,7 +1054,7 @@ test('transitions: toReopened brings the kept status back unchanged, with its ti
   toClosed(entry, CLOSE)
   toReopened(entry, LATER)
 
-  assert.deepEqual([entry.stage, entry.status, entry.closedFrom], ['implement', QUESTION_STATUS, null])
+  assert.deepEqual([entry.stage, entry.status], ['implement', QUESTION_STATUS])
 
   const disputed = entryWith({ state: 'escalated', escalation: DISPUTE, pr: 7, claimedSha: SHA })
 
@@ -933,7 +1077,7 @@ test('transitions: toReopened without a kept status waits on the stage, as a ret
   assert.deepEqual([verified.stage, verified.status.code], ['merge', 'gate-pending'])
 })
 
-test('transitions: toMerged with a record writes it, and drops what a close kept', () => {
+test('transitions: toMerged with a record writes it, and drops what a close kept and the fix', () => {
   const entry = entryWith({ state: 'needs_fix', pr: 7 })
   const merged = { by: 'github', at: AT, sha: null, from: 'implement', verified: false }
 
@@ -941,7 +1085,8 @@ test('transitions: toMerged with a record writes it, and drops what a close kept
   toClosed(entry, CLOSE)
   toMerged(entry, { merged })
 
-  assert.deepEqual([entry.stage, entry.status, entry.merged, entry.closedFrom], ['merged', null, merged, null])
+  assert.deepEqual([entry.stage, entry.status, entry.merged, entry.verification], ['merged', null, merged, null])
+  assert.equal(Object.hasOwn(entry, 'fix'), false)
 })
 
 test('transitions: retryMerge drops the stored verdict and waits for the gate', () => {
@@ -1001,22 +1146,32 @@ test('setStatus: the same block written again keeps the block and its time', () 
   assert.deepEqual([entry.status.code, entry.status.since, entry.status.alerts], ['code-scanning-alerts', AT, ['alert two']])
 })
 
-test('transitions: toMerged with no field marks the PR merged and adds no key', () => {
+test('transitions: toMerged with no field marks the PR merged with the verification it had on merge and no record', () => {
   const entry = entryWith({ state: 'verified', pr: 7, verified: verification() })
   const before = structuredClone(entry)
 
   toMerged(entry)
 
-  assert.deepEqual(entry, { ...before, stage: 'merged', status: null })
+  assert.deepEqual(entry, { ...before, stage: 'merged', status: null, verification: verificationFour(), merged: null })
 })
 
-test('transitions: toMerged records the merge commit', () => {
+test('transitions: toMerged from a stage other than merge has no verification', () => {
+  const entry = entryWith({ state: 'verifying', pr: 7, claimedSha: SHA })
+  const merged = { by: 'github', at: AT, sha: SHA, from: 'verify', verified: false }
+
+  toMerged(entry, { merged })
+
+  assert.deepEqual([entry.stage, entry.verification, entry.merged], ['merged', null, merged])
+})
+
+test('transitions: toMerged keeps the stored record of an entry already merged when it gets none', () => {
   const entry = entryWith({ state: 'verified', pr: 7, verified: verification() })
-  const before = structuredClone(entry)
+  const merged = { by: 'driver', at: AT, sha: SHA, from: 'merge', verified: true }
 
-  toMerged(entry, { mergeSha: SHA })
+  toMerged(entry, { merged })
+  toMerged(entry, { pr: 7 })
 
-  assert.deepEqual(entry, { ...before, mergeSha: SHA, stage: 'merged', status: null })
+  assert.deepEqual([entry.merged, entry.verification], [merged, verificationFour()])
 })
 
 test('transitions: toMerged records the PR number of a merge outside the run', () => {
@@ -1025,7 +1180,7 @@ test('transitions: toMerged records the PR number of a merge outside the run', (
 
   toMerged(entry, { pr: 12 })
 
-  assert.deepEqual(entry, { ...before, pr: 12, stage: 'merged', status: null })
+  assert.deepEqual(entry, { ...before, pr: 12, stage: 'merged', status: null, verification: null, merged: null })
 })
 
 const TRACE_DIGEST = 'd'.repeat(64)
@@ -1078,7 +1233,7 @@ test('transitions: toClaimed and toMerged drop the trace record of another PR nu
   toClaimed(untraced, { pr: 8, sha: SHA, at: AT })
   toMerged(untraced, { pr: 9 })
 
-  assert.ok(!Object.hasOwn(untraced, 'trace'))
+  assert.equal(untraced.trace, null)
 })
 
 test('transitions: recoverRun sends a briefing back to pending without a refund', () => {
@@ -1123,7 +1278,7 @@ test('transitions: recoverRun keeps a refunded attempt at 0', () => {
   const before = structuredClone(entry)
 
   assert.equal(recoverRun(entry, { refund: true, at: AT }), 'implement')
-  assert.deepEqual(entry, { ...before, implementCutOff: true, status: slot(), fix: noReport() })
+  assert.deepEqual(entry, { ...before, status: slot(), fix: noReport(AT, true) })
 })
 
 test('transitions: recoverRun leaves a PR in no run state untouched', () => {
@@ -1160,7 +1315,7 @@ test('recoverRun: a delegate whose run is gone hands its question back and gives
   assert.equal(recoverRun(entry, { refund: true, at: AT }), null)
   assert.deepEqual(entry, {
     ...before,
-    delegate: { ...before.delegate, runs: 0, question: null },
+    delegate: { ...before.delegate, runs: 0 },
     status: {
       kind: 'needs-you',
       code: 'decision',
@@ -1226,7 +1381,13 @@ test('recoverRun: a cut-off fix run keeps the fix it ran for, with its reason an
     status: slot(),
   })
 
-  assert.deepEqual(cut.fix, { reason: 'verifier-findings', note: 'F1: the flag.', since: OPENED })
+  assert.deepEqual(cut.fix, {
+    reason: 'verifier-findings',
+    text: 'verifier findings',
+    note: 'F1: the flag.',
+    since: OPENED,
+    firstRun: false,
+  })
 })
 
 test('recoverRun: a refund at start counts against the five of a PR, and none is given at five', () => {
@@ -1295,10 +1456,9 @@ test('resetBudgets: the attempts, the refunds, the failure streak, the errors, t
     ...before,
     attempts: { implement: 0, fix: 0, verify: 0, brief: 0 },
     refunds: 0,
-    failStreak: 0,
+    backoff: { failures: 0, until: null },
     tickErrors: 0,
-    retryAfter: null,
-    delegate: { runs: 0, lastQuestion: 'abc', limitNotified: false, answers: [], question: null },
+    delegate: { runs: 0, lastQuestion: 'abc', limitNotified: false, answers: [] },
   })
 })
 
@@ -1361,7 +1521,7 @@ test('waitOnStage: work on implement with no fix owed resumes as a cut-off fix r
   const session = entryWith({ state: 'escalated', sessionId: 'session-1', interruptedRole: 'verify' })
 
   waitOnStage(session, 'implement', AT)
-  assert.deepEqual([session.status, session.fix, session.implementCutOff], [slot(), noReport(), false])
+  assert.deepEqual([session.status, session.fix], [slot(), noReport()])
 
   const owed = entryWith({ state: 'needs_fix', pr: 7, fixReason: 'CI is red', fixNote: 'red' })
   const fix = owed.fix
@@ -1379,15 +1539,14 @@ test('retryFix: the obstacle, its evidence and the note of an owed fix make the 
   const blocked = { kind: 'environment', question: 'The runner has no Docker.', evidence: 'docker: not found', run: 'P1-02-fix' }
   const entry = entryWith({ state: 'blocked', blocked, pr: 7, fixReason: 'CI is red', fixNote: 'red' })
 
-  entry.fix = { reason: 'ci-red', note: 'red', since: EARLIER }
+  entry.fix = { reason: 'ci-red', text: 'CI is red', note: 'red', since: EARLIER, firstRun: false }
   retryFix(entry, AT)
 
   const note = 'The runner has no Docker.\n\nEvidence: docker: not found\n\nred'
 
   assert.deepEqual([entry.stage, entry.status], ['implement', slot()])
-  assert.deepEqual(entry.fix, { reason: 'retry', note, since: AT })
-  assert.deepEqual([entry.fixReason, entry.fixNote], ['retry', note])
-  assert.equal(fixReasonCode(entry.fixReason), 'retry')
+  assert.deepEqual(entry.fix, { reason: 'retry', text: 'retry', note, since: AT, firstRun: false })
+  assert.equal(fixReasonCode(entry.fix.text), 'retry')
 
   const bare = entryWith({ state: 'blocked', blocked: { ...blocked, evidence: '' } })
 
@@ -1406,16 +1565,17 @@ test('dropVerification: the verification and the approval go', () => {
 
   dropVerification(entry)
 
-  assert.deepEqual([entry.verified, entry.approved], [null, null])
+  assert.deepEqual([entry.verification, entry.approval], [null, null])
 })
 
 test('approveInbox: the approval, and the merge delay from it', () => {
   const entry = entryWith({ state: 'escalated', tickErrors: 5, pr: 7, claimedSha: SHA, verified: verification() })
-  const approval = { sha: SHA, patchId: 'patch-1', at: AT, channel: 'inbox' }
+  const approval = { sha: SHA, at: AT, patchId: 'patch-1', channel: 'inbox', by: null, review: null, reviewError: null }
 
   approveInbox(entry, approval, { until: LATER, at: AT })
 
-  assert.deepEqual(entry.approved, approval)
+  assert.deepEqual(entry.approval, approval)
+  assert.deepEqual(entry.verification, verificationFour())
   assert.deepEqual([entry.stage, entry.status], ['merge', { kind: 'waiting', code: 'merge-delay', until: LATER, since: AT }])
 })
 
@@ -1432,53 +1592,47 @@ test('approvalBy, approvalReviewed, approvalReviewError: nothing without an appr
   approvalReviewed(entry, 7700112233)
   approvalReviewError(entry, 'POST repos/example/widgets/pulls/7/reviews: HTTP 422: Unprocessable Entity')
 
-  assert.equal(entry.approved, null)
+  assert.equal(entry.approval, null)
 })
 
-test('approvalBy: the login goes on an approval with none, missing or null, and a login already there stays', () => {
-  const missing = inboxApproved()
+test('approvalBy: the login goes on an approval with none, and a login already there stays', () => {
+  const entry = inboxApproved()
+  const kept = entry.approval
 
-  delete missing.approved.by
+  approvalBy(entry, 'demo-maintainer')
 
-  for (const entry of [inboxApproved(), missing]) {
-    const { by: _, ...before } = entry.approved
-    const kept = entry.approved
-
-    approvalBy(entry, 'demo-maintainer')
-
-    assert.notEqual(entry.approved, kept)
-    assert.deepEqual(entry.approved, { ...before, by: 'demo-maintainer' })
-  }
+  assert.notEqual(entry.approval, kept)
+  assert.deepEqual(entry.approval, { ...kept, by: 'demo-maintainer' })
 
   const known = inboxApproved({ by: 'octocat' })
 
   approvalBy(known, 'demo-maintainer')
-  assert.equal(known.approved.by, 'octocat')
+  assert.equal(known.approval.by, 'octocat')
 })
 
 test('approvalReviewed: the review id goes on the approval, and an earlier failure goes', () => {
   const entry = inboxApproved({ by: 'demo-maintainer', reviewError: 'GET user: HTTP 500: Server Error' })
-  const before = entry.approved
+  const before = entry.approval
 
   approvalReviewed(entry, 7700112233)
 
-  assert.notEqual(entry.approved, before)
-  assert.deepEqual(entry.approved, { ...before, review: 7700112233, reviewError: null })
+  assert.notEqual(entry.approval, before)
+  assert.deepEqual(entry.approval, { ...before, review: 7700112233, reviewError: null })
 })
 
 test('approvalReviewError: a failure is set, and null clears it', () => {
   const entry = inboxApproved({ by: 'demo-maintainer' })
-  const before = entry.approved
+  const before = entry.approval
   const failure = 'POST repos/example/widgets/pulls/7/reviews: HTTP 422: Unprocessable Entity'
 
   approvalReviewError(entry, failure)
 
-  assert.notEqual(entry.approved, before)
-  assert.deepEqual(entry.approved, { ...before, reviewError: failure })
+  assert.notEqual(entry.approval, before)
+  assert.deepEqual(entry.approval, { ...before, reviewError: failure })
 
   approvalReviewError(entry, null)
 
-  assert.deepEqual(entry.approved, before)
+  assert.deepEqual(entry.approval, before)
 })
 
 test('toMergeStatus: a PR out of a needs-you status follows the stored rule', () => {
@@ -1690,27 +1844,33 @@ test('setStatus: a write that keeps the stage, the kind and the code keeps the t
 })
 
 test('delegateStarted: the delegate runs on the stage of the question, which it keeps, and the fix owed stays', () => {
-  const fix = { reason: 'verifier-findings', note: 'F1', since: EARLIER }
+  const fix = { reason: 'verifier-findings', text: 'verifier findings', note: 'F1', since: EARLIER, firstRun: false }
   const implement = entryWith({ state: 'blocked', pr: 7, blocked: DECISION })
   const brief = entryWith({ state: 'blocked', blocked: { kind: 'brief-questions', question: 'Which API?', evidence: '', run: null } })
+  const asked = question('needs-decision', 'Keep the old flag?', 'cli.mjs:12', 'P1-01-implement')
 
   implement.fix = fix
   delegateStarted(implement, { run: 'P1-01-delegate', at: AT })
   delegateStarted(brief, { run: 'P1-02-delegate', at: AT })
 
   assert.deepEqual(
-    [implement.stage, implement.status, implement.fix, implement.delegate.question],
-    [
-      'implement',
-      { kind: 'running', code: 'delegate', question: 'needs-decision', run: 'P1-01-delegate', since: AT },
-      fix,
-      question('needs-decision', 'Keep the old flag?', 'cli.mjs:12', 'P1-01-implement'),
-    ],
+    [implement.stage, implement.status, implement.fix],
+    ['implement', { kind: 'running', code: 'delegate', question: 'needs-decision', asked, run: 'P1-01-delegate', since: AT }, fix],
   )
 
   assert.deepEqual(
     [brief.stage, brief.status],
-    ['brief', { kind: 'running', code: 'delegate', question: 'brief-questions', run: 'P1-02-delegate', since: AT }],
+    [
+      'brief',
+      {
+        kind: 'running',
+        code: 'delegate',
+        question: 'brief-questions',
+        asked: question('brief-questions', 'Which API?', '', null),
+        run: 'P1-02-delegate',
+        since: AT,
+      },
+    ],
   )
 })
 
@@ -1723,7 +1883,7 @@ test('delegateStarted: a block of an unknown kind runs as unknown', () => {
 })
 
 test('delegateReturned: the question waits for you again with what the delegate did, the fix owed kept', () => {
-  const fix = { reason: 'ci-red', note: 'test fails', since: EARLIER }
+  const fix = { reason: 'ci-red', text: 'CI is red', note: 'test fails', since: EARLIER, firstRun: false }
   const cases = [
     { blocked: DECISION, outcome: 'escalated', reason: 'The plan is silent.', code: 'decision' },
     { blocked: { ...DECISION, kind: 'stuck' }, outcome: 'failed', reason: 'killed by SIGKILL', code: 'obstacle' },
@@ -1734,19 +1894,22 @@ test('delegateReturned: the question waits for you again with what the delegate 
     const entry = entryWith({ state: 'blocked', pr: 7, blocked })
     const stage = code === 'brief-questions' ? 'brief' : 'implement'
 
-    entry.fix = stage === 'implement' ? fix : null
+    if (stage === 'implement') {
+      entry.fix = fix
+    }
+
     delegateStarted(entry, { run: 'P1-01-delegate', at: EARLIER })
     delegateReturned(entry, { outcome, reason, at: AT })
 
     const asked = question(blocked.kind, blocked.question, blocked.evidence, blocked.run)
 
     assert.deepEqual(
-      [entry.stage, entry.status, entry.delegate.question],
-      [stage, { kind: 'needs-you', code, question: { ...asked, delegate: outcome ? { outcome, reason } : null }, since: AT }, null],
+      [entry.stage, entry.status],
+      [stage, { kind: 'needs-you', code, question: { ...asked, delegate: outcome ? { outcome, reason } : null }, since: AT }],
       code,
     )
 
-    assert.equal(entry.fix, stage === 'implement' ? fix : null, code)
+    assert.equal(entry.fix, stage === 'implement' ? fix : undefined, code)
   }
 })
 
@@ -1754,7 +1917,7 @@ test('delegateReturned: an entry with no question kept takes the kind its status
   const entry = entryWith({ state: 'blocked', pr: 7, blocked: { ...DECISION, kind: 'environment' } })
 
   delegateStarted(entry, { run: 'P1-01-delegate', at: EARLIER })
-  entry.delegate.question = null
+  entry.status.asked = null
   delegateReturned(entry, { outcome: 'escalated', reason: '', at: AT })
 
   assert.deepEqual(entry.status, {
@@ -1766,7 +1929,6 @@ test('delegateReturned: an entry with no question kept takes the kind its status
 
   const bare = entryWith({ state: 'pending' })
 
-  bare.delegate.question = undefined
   delegateReturned(bare, { outcome: null, reason: '', at: AT })
 
   assert.deepEqual([bare.stage, bare.status.code, bare.status.question.kind], ['brief', 'brief-questions', 'unknown'])
@@ -1778,8 +1940,8 @@ test('commandsPassed: the pass is written to the entry and the PR waits on verif
   setStatus(entry, 'pre-verify', { kind: 'running', code: 'commands', sha: SHA }, EARLIER)
   commandsPassed(entry, { sha: SHA, key: '{"ready":[[],[]]}', at: AT })
 
-  assert.deepEqual(entry.commands, { sha: SHA, at: AT, key: '{"ready":[[],[]]}' })
-  assert.deepEqual([entry.stage, entry.status, entry.reportUnchecked, entry.implementCutOff], ['verify', slot(), false, false])
+  assert.deepEqual(entry.claim.commands, { sha: SHA, at: AT, key: '{"ready":[[],[]]}' })
+  assert.deepEqual([entry.stage, entry.status, entry.reportUnchecked], ['verify', slot(), false])
 })
 
 // The stored ledger keeps the order in which each key is first written, so the entries are compared as JSON.
@@ -1790,7 +1952,7 @@ function sameStored(actual, expected, message) {
 function claimedEntry() {
   const entry = entryWith({ state: 'ready_claimed', pr: 7, claimedSha: SHA })
 
-  entry.claimedAt = AT
+  entry.claim.at = AT
 
   return entry
 }
@@ -1801,7 +1963,8 @@ function mergeEntry() {
 
 function gateCheckByHand(entry, key) {
   const expected = structuredClone(entry)
-  const { claimedAt, claimedSha: sha } = expected
+  const claimedAt = expected.claim?.at ?? null
+  const sha = expected.claim?.sha ?? null
   const current = expected.notified.gateChecks
   const marker = current?.claimedAt === claimedAt && current?.sha === sha ? current : { claimedAt, sha, seen: [] }
 
@@ -1897,51 +2060,58 @@ test('labelsRead: the stage labels GitHub shows', () => {
   const entry = mergeEntry()
   const expected = structuredClone(entry)
 
-  expected.stageLabels = ['rollout:merge']
+  expected.labels.set = ['rollout:merge']
   labelsRead(entry, ['rollout:merge'])
   sameStored(entry, expected)
 })
 
-test('ciSettled: the time CI went pending goes', () => {
+test('ciSettled: the time CI went pending goes, and an entry with no claim stays as it is', () => {
   const entry = claimedEntry()
 
-  entry.ciPendingSince = EARLIER
+  entry.claim.ciPendingSince = EARLIER
 
   const expected = structuredClone(entry)
 
-  expected.ciPendingSince = null
+  expected.claim.ciPendingSince = null
   ciSettled(entry)
   sameStored(entry, expected)
+
+  const unclaimed = entryWith({ state: 'implementing' })
+  const before = structuredClone(unclaimed)
+
+  ciSettled(unclaimed)
+  assert.deepEqual(unclaimed, before)
 })
 
 test('ciPendingSeen: keeps an earlier time, and sets one when there is none', () => {
-  for (const since of [EARLIER, null, undefined]) {
+  for (const since of [EARLIER, null]) {
     const entry = claimedEntry()
 
-    if (since !== undefined) {
-      entry.ciPendingSince = since
-    }
+    entry.claim.ciPendingSince = since
 
     const expected = structuredClone(entry)
 
-    expected.ciPendingSince = expected.ciPendingSince ?? AT
+    expected.claim.ciPendingSince = since ?? AT
     ciPendingSeen(entry, AT)
     sameStored(entry, expected, String(since))
-    assert.equal(entry.ciPendingSince, since ?? AT)
+    assert.equal(entry.claim.ciPendingSince, since ?? AT)
   }
+
+  const unclaimed = entryWith({ state: 'implementing' })
+
+  ciPendingSeen(unclaimed, AT)
+  assert.equal(unclaimed.claim, null)
 })
 
 function claimCheckByHand(entry, { patchId, at, outOfScope, workflowFiles }) {
   const expected = structuredClone(entry)
 
-  if (expected.patchSinceId !== patchId) {
-    expected.patchSinceId = patchId
-    expected.patchSince = at
+  if (expected.patch?.id !== patchId || !expected.patch) {
+    expected.patch = { id: patchId, since: at }
   }
 
-  expected.claimPatchId = patchId
-  expected.outOfScope = outOfScope
-  expected.workflowFiles = workflowFiles
+  expected.claim.outOfScope = outOfScope
+  expected.claim.workflowFiles = workflowFiles
 
   return expected
 }
@@ -1957,23 +2127,19 @@ test('claimChecked: a same patch keeps its time, a new patch sets both, and the 
   for (const { name, patchId, sinceId, kept } of cases) {
     const entry = claimedEntry()
 
-    entry.patchSinceId = sinceId
-    entry.patchSince = EARLIER
-    entry.claimPatchId = 'patch-0'
-    entry.outOfScope = []
-    entry.workflowFiles = []
+    entry.patch = { id: sinceId, since: EARLIER }
 
     const expected = claimCheckByHand(entry, { patchId, ...read })
 
     claimChecked(entry, { patchId, ...read })
 
     sameStored(entry, expected, name)
-    assert.deepEqual([entry.patchSinceId, entry.patchSince], kept ? [sinceId, EARLIER] : [patchId, AT], name)
-    assert.deepEqual([entry.claimPatchId, entry.outOfScope, entry.workflowFiles], [patchId, read.outOfScope, read.workflowFiles], name)
+    assert.deepEqual(entry.patch, kept ? { id: sinceId, since: EARLIER } : { id: patchId, since: AT }, name)
+    assert.deepEqual([entry.claim.outOfScope, entry.claim.workflowFiles], [read.outOfScope, read.workflowFiles], name)
   }
 })
 
-test('claimChecked: a missing patchSinceId with a null patch id sets both, and the keys land in their order', () => {
+test('claimChecked: no patch with a null patch id sets both, and an entry with no claim keeps none', () => {
   const entry = claimedEntry()
   const read = { patchId: null, at: AT, outOfScope: [], workflowFiles: [] }
   const expected = claimCheckByHand(entry, read)
@@ -1981,8 +2147,12 @@ test('claimChecked: a missing patchSinceId with a null patch id sets both, and t
   claimChecked(entry, read)
 
   sameStored(entry, expected)
-  assert.deepEqual([entry.patchSinceId, entry.patchSince], [null, AT])
-  assert.deepEqual(Object.keys(entry).slice(-5), ['patchSinceId', 'patchSince', 'claimPatchId', 'outOfScope', 'workflowFiles'])
+  assert.deepEqual(entry.patch, { id: null, since: AT })
+
+  const unclaimed = entryWith({ state: 'implementing' })
+
+  claimChecked(unclaimed, { ...read, outOfScope: ['docs/a.md'] })
+  assert.deepEqual([unclaimed.claim, unclaimed.patch], [null, { id: null, since: AT }])
 })
 
 test('criteriaFixed: the criteria the verifier gets', () => {
@@ -1990,36 +2160,35 @@ test('criteriaFixed: the criteria the verifier gets', () => {
   const criteria = [{ id: 'no-new-deps', level: 'required' }]
   const expected = structuredClone(entry)
 
-  expected.verifyCriteria = criteria
+  expected.claim.criteria = criteria
   criteriaFixed(entry, criteria)
   sameStored(entry, expected)
-  assert.equal(entry.verifyCriteria, criteria)
+  assert.equal(entry.claim.criteria, criteria)
 })
 
 test('githubApprovalWithdrawn: the GitHub approval goes', () => {
   const entry = mergeEntry()
 
-  entry.approved = { patchId: 'patch-1', sha: SHA, at: EARLIER, by: 'octocat', channel: 'github' }
+  entry.approval = { sha: SHA, at: EARLIER, patchId: 'patch-1', channel: 'github', by: 'octocat', review: null, reviewError: null }
 
   const expected = structuredClone(entry)
 
-  expected.approved = null
+  expected.approval = null
   githubApprovalWithdrawn(entry)
   sameStored(entry, expected)
 })
 
-test('githubApprovalSeen: the approval, keys in the order patchId, sha, at, by, channel', () => {
+test('githubApprovalSeen: the approval with all its members, and no review the driver keeps an id of', () => {
   const entry = mergeEntry()
   const expected = structuredClone(entry)
 
-  expected.approved = { patchId: 'patch-1', sha: SHA, at: AT, by: 'octocat', channel: 'github' }
+  expected.approval = { sha: SHA, at: AT, patchId: 'patch-1', channel: 'github', by: 'octocat', review: null, reviewError: null }
   githubApprovalSeen(entry, { by: 'octocat', at: AT, sha: SHA, patchId: 'patch-1' })
 
   sameStored(entry, expected)
-  assert.deepEqual(Object.keys(entry.approved), ['patchId', 'sha', 'at', 'by', 'channel'])
 })
 
-test('gateVerdict: stores the very verdict it gets, then writes its status', () => {
+test('gateVerdict: stores the verdict it gets with null for each member it lacks, then writes its status', () => {
   const entry = mergeEntry()
   const facts = {
     pr: { headRefOid: SHA },
@@ -2031,22 +2200,21 @@ test('gateVerdict: stores the very verdict it gets, then writes its status', () 
   const verdict = { action: 'wait', code: 'ci-pending', reasons: ['test is running'], mergeState: 'BLOCKED', sha: SHA, at: AT }
   const expected = structuredClone(entry)
 
-  expected.gate = verdict
+  expected.gate = { ...verdict, after: null }
   setStatus(expected, 'merge', { kind: 'waiting', code: 'ci', sha: SHA, missing: [], pending: ['test'] }, AT)
   gateVerdict(entry, verdict, facts, AT)
 
   sameStored(entry, expected)
-  assert.equal(entry.gate, verdict)
 
   const merging = mergeEntry()
-  const merge = { action: 'merge', code: 'approved', reasons: [], mergeState: 'CLEAN', sha: SHA, at: AT }
+  const merge = { action: 'merge', code: 'approved', reasons: [] }
   const kept = structuredClone(merging)
 
-  kept.gate = merge
+  kept.gate = { action: 'merge', code: 'approved', reasons: [], mergeState: null, sha: null, at: null, after: null }
   gateVerdict(merging, merge, facts, AT)
 
   sameStored(merging, kept)
-  assert.equal(merging.gate, merge)
+  assert.deepEqual(merging.verification, verificationFour())
 })
 
 test('mergeStarted: the gate action turns to merge in place and keeps every other member, and the merge runs', () => {
@@ -2078,7 +2246,7 @@ test('mergeStarted: the gate action turns to merge in place and keeps every othe
 test('githubRefusedMerge: the refused verdict with its own time, and the PR waits for you', () => {
   const entry = mergeEntry()
 
-  entry.gate = { action: 'merge', code: 'approved', reasons: [], mergeState: 'CLEAN', sha: SHA, at: EARLIER }
+  entry.gate = { action: 'merge', code: 'approved', reasons: [], mergeState: 'CLEAN', sha: SHA, at: EARLIER, after: null }
 
   const gate = {
     action: 'wait',
@@ -2091,16 +2259,15 @@ test('githubRefusedMerge: the refused verdict with its own time, and the PR wait
 
   const expected = structuredClone(entry)
 
-  expected.gate = gate
+  expected.gate = { ...gate, after: null }
   setStatus(expected, 'merge', { kind: 'needs-you', code: 'merge-refused', error: 'Error: refused' }, LATER)
   githubRefusedMerge(entry, { gate, error: 'Error: refused', at: LATER })
 
   sameStored(entry, expected)
-  assert.equal(entry.gate, gate)
   assert.deepEqual(entry.status, { kind: 'needs-you', code: 'merge-refused', error: 'Error: refused', since: LATER })
 })
 
-test('mergeCommitRead: the merge commit goes on the merge record in place, and on an entry with none only as mergeSha', () => {
+test('mergeCommitRead: the merge commit goes on the merge record in place, and an entry with none gets a record of only the commit', () => {
   const entry = mergeEntry()
   const record = { by: 'github', at: AT, sha: null, from: 'merge', verified: true }
 
@@ -2109,7 +2276,6 @@ test('mergeCommitRead: the merge commit goes on the merge record in place, and o
   const expected = structuredClone(entry)
 
   expected.merged.sha = SHA
-  expected.mergeSha = SHA
   mergeCommitRead(entry, SHA)
 
   sameStored(entry, expected)
@@ -2122,21 +2288,26 @@ test('mergeCommitRead: the merge commit goes on the merge record in place, and o
 
   const shaOnly = structuredClone(bare)
 
-  shaOnly.mergeSha = SHA
+  shaOnly.merged = { by: null, at: null, sha: SHA, from: null, verified: null }
   mergeCommitRead(bare, SHA)
 
   sameStored(bare, shaOnly)
-  assert.equal(Object.hasOwn(bare, 'merged'), false)
+
+  const open = mergeEntry()
+  const unchanged = structuredClone(open)
+
+  mergeCommitRead(open, SHA)
+  assert.deepEqual(open, unchanged)
 })
 
-test('noteTaken: the pending note goes', () => {
+test('noteTaken: the queued note goes', () => {
   const entry = entryWith({ state: 'blocked', pr: 7, blocked: { kind: 'closed', question: 'closed', evidence: '', run: null } })
 
-  entry.pendingNote = 'Use the new flag.'
+  entry.notes.queued = 'Use the new flag.'
 
   const expected = structuredClone(entry)
 
-  expected.pendingNote = null
+  expected.notes.queued = null
   noteTaken(entry)
   sameStored(entry, expected)
 })
@@ -2144,26 +2315,26 @@ test('noteTaken: the pending note goes', () => {
 test('headMovedSamePatch: the verification and the claim move, and the approval only when its patch id matches', () => {
   for (const patchId of ['patch-1', 'patch-0']) {
     const entry = entryWith({ state: 'verified', pr: 7, claimedSha: OLD_SHA, verified: verification(OLD_SHA) })
-    const verified = entry.verified
+    const verified = entry.verification
 
-    entry.approved = { patchId, sha: OLD_SHA, at: EARLIER, by: null, channel: 'inbox' }
+    entry.approval = { sha: OLD_SHA, at: EARLIER, patchId, channel: 'inbox', by: null, review: null, reviewError: null }
 
-    const approved = entry.approved
+    const approved = entry.approval
     const expected = structuredClone(entry)
 
-    expected.verified.sha = SHA
-    expected.claimedSha = SHA
+    expected.verification.sha = SHA
+    expected.claim.sha = SHA
 
-    if (expected.approved?.patchId === 'patch-1') {
-      expected.approved.sha = SHA
+    if (expected.approval.patchId === 'patch-1') {
+      expected.approval.sha = SHA
     }
 
     headMovedSamePatch(entry, { sha: SHA, patchId: 'patch-1' })
 
     sameStored(entry, expected, patchId)
-    assert.equal(entry.verified, verified, patchId)
-    assert.equal(entry.approved, approved, patchId)
-    assert.equal(entry.approved.sha, patchId === 'patch-1' ? SHA : OLD_SHA, patchId)
+    assert.equal(entry.verification, verified, patchId)
+    assert.equal(entry.approval, approved, patchId)
+    assert.equal(entry.approval.sha, patchId === 'patch-1' ? SHA : OLD_SHA, patchId)
   }
 
   const unverified = claimedEntry()
@@ -2173,15 +2344,23 @@ test('headMovedSamePatch: the verification and the claim move, and the approval 
   sameStored(unverified, unchanged)
 })
 
+test('headMovedSamePatch: a verified entry with no claim gets one of the new head', () => {
+  const entry = entryWith({ state: 'verified', pr: 7, verified: verification(OLD_SHA) })
+
+  headMovedSamePatch(entry, { sha: SHA, patchId: 'patch-1' })
+
+  assert.deepEqual([entry.verification.sha, entry.claim], [SHA, claimOf(SHA)])
+})
+
 test('feedbackWaits: whether comments wait for the maintainer to be quiet', () => {
   const entry = mergeEntry()
   const expected = structuredClone(entry)
 
-  expected.feedbackWaiting = true
+  expected.feedback.waiting = true
   feedbackWaits(entry, true)
   sameStored(entry, expected)
 
-  expected.feedbackWaiting = false
+  expected.feedback.waiting = false
   feedbackWaits(entry, false)
   sameStored(entry, expected)
 })
@@ -2189,13 +2368,13 @@ test('feedbackWaits: whether comments wait for the maintainer to be quiet', () =
 function feedbackByHand(entry, seen, fresh) {
   const expected = structuredClone(entry)
 
-  expected.feedbackSeen = [...seen, ...fresh.map((item) => item.id)]
-  expected.feedbackInFix = [
-    ...(expected.feedbackInFix ?? []),
+  expected.feedback.seen = [...seen, ...fresh.map((item) => item.id)]
+  expected.feedback.inFix = [
+    ...expected.feedback.inFix,
     ...fresh.map((item) => ({ id: item.id, commentId: item.commentId ?? null, body: item.body.slice(0, 200) })),
   ]
 
-  expected.feedbackWaiting = false
+  expected.feedback.waiting = false
 
   return expected
 }
@@ -2207,26 +2386,26 @@ test('feedbackTaken: the comments are seen and go into the fix, after the earlie
     { id: 'c3', at: AT, body: 'Rename it.' },
   ]
 
-  entry.feedbackSeen = ['c1']
-  entry.feedbackInFix = [{ id: 'c1', commentId: 11, body: 'Add a test.' }]
-  entry.feedbackWaiting = true
+  entry.feedback.seen = ['c1']
+  entry.feedback.inFix = [{ id: 'c1', commentId: 11, body: 'Add a test.' }]
+  entry.feedback.waiting = true
 
   const expected = feedbackByHand(entry, ['c1'], fresh)
 
   feedbackTaken(entry, { seen: ['c1'], comments: fresh })
 
   sameStored(entry, expected)
-  assert.deepEqual(entry.feedbackSeen, ['c1', 'c2', 'c3'])
-  assert.deepEqual(entry.feedbackInFix, [
+  assert.deepEqual(entry.feedback.seen, ['c1', 'c2', 'c3'])
+  assert.deepEqual(entry.feedback.inFix, [
     { id: 'c1', commentId: 11, body: 'Add a test.' },
     { id: 'c2', commentId: 22, body: 'x'.repeat(200) },
     { id: 'c3', commentId: null, body: 'Rename it.' },
   ])
 
-  assert.equal(entry.feedbackWaiting, false)
+  assert.equal(entry.feedback.waiting, false)
 })
 
-test('feedbackTaken: on an entry with no feedback yet, the keys land in the order seen, in fix, waiting', () => {
+test('feedbackTaken: on an entry with no feedback yet, the group keeps its members in their order', () => {
   const entry = mergeEntry()
   const fresh = [{ id: 'c1', commentId: 11, at: AT, body: 'Add a test.' }]
   const expected = feedbackByHand(entry, [], fresh)
@@ -2234,10 +2413,10 @@ test('feedbackTaken: on an entry with no feedback yet, the keys land in the orde
   feedbackTaken(entry, { seen: [], comments: fresh })
 
   sameStored(entry, expected)
-  assert.deepEqual(Object.keys(entry).slice(-3), ['feedbackSeen', 'feedbackInFix', 'feedbackWaiting'])
+  assert.deepEqual(Object.keys(entry.feedback), ['seen', 'inFix', 'handled', 'waiting'])
 })
 
-test('recordVerdict keeps the latest verdict and the last 10', () => {
+test('recordVerdict keeps the last 10 verdicts and writes no lone verdict', () => {
   const entry = freshPr()
 
   for (let i = 1; i <= 12; i += 1) {
@@ -2246,11 +2425,8 @@ test('recordVerdict keeps the latest verdict and the last 10', () => {
 
   assert.equal(entry.verdicts.length, 10)
   assert.equal(entry.verdicts[0].run, 'A1-3-verify')
-  assert.deepEqual(entry.verdict, { verdict: 'PASS', run: 'A1-12-verify' })
-
-  const old = { verdict: { verdict: 'FAIL' } }
-  recordVerdict(old, { verdict: 'PASS' })
-  assert.deepEqual(old.verdicts, [{ verdict: 'PASS' }])
+  assert.deepEqual(entry.verdicts.at(-1), { verdict: 'PASS', run: 'A1-12-verify' })
+  assert.equal(Object.hasOwn(entry, 'verdict'), false)
 })
 
 const FAILED_AT = '2026-09-01T10:00:00.000Z'
@@ -2341,7 +2517,7 @@ test('recordAnswers does nothing without findings', () => {
 const RUN = 'P1-02-implement'
 
 function noteRecord(text, run) {
-  return { at: EARLIER, by: 'maintainer', kind: null, question: null, text, run }
+  return { at: EARLIER, by: 'maintainer', channel: 'inbox', text, answers: null, run }
 }
 
 test('feedbackAnswered: the answered comments go last, the last 50 are kept, and the fix carries none', () => {
@@ -2351,60 +2527,43 @@ test('feedbackAnswered: the answered comments go last, the last 50 are kept, and
     { id: 'c51', body: 'Add a test.', action: null, sha: SHA, at: AT },
   ]
 
-  entry.feedbackHandled = Array.from({ length: 49 }, (_, i) => ({ id: `c${i}`, body: 'Old.', action: null, sha: OLD_SHA, at: EARLIER }))
-  entry.feedbackInFix = [
+  entry.feedback.handled = Array.from({ length: 49 }, (_, i) => ({ id: `c${i}`, body: 'Old.', action: null, sha: OLD_SHA, at: EARLIER }))
+  entry.feedback.inFix = [
     { id: 'c50', commentId: 50, body: 'Rename it.' },
     { id: 'c51', commentId: null, body: 'Add a test.' },
   ]
 
   const expected = structuredClone(entry)
 
-  expected.feedbackHandled = [...(expected.feedbackHandled ?? []), ...handled].slice(-50)
-  expected.feedbackInFix = []
+  expected.feedback.handled = [...expected.feedback.handled, ...handled].slice(-50)
+  expected.feedback.inFix = []
   feedbackAnswered(entry, handled)
 
   sameStored(entry, expected)
   assert.deepEqual(
-    entry.feedbackHandled.map((item) => item.id),
+    entry.feedback.handled.map((item) => item.id),
     [...Array.from({ length: 48 }, (_, i) => `c${i + 1}`), 'c50', 'c51'],
   )
-})
-
-test('feedbackAnswered: on an entry with no answered comments yet, the keys land in the order handled, in fix', () => {
-  const entry = mergeEntry()
-  const handled = [{ id: 'c1', body: 'Add a test.', action: 'Added it.', sha: SHA, at: AT }]
-
-  delete entry.feedbackHandled
-  delete entry.feedbackInFix
-
-  const expected = structuredClone(entry)
-
-  expected.feedbackHandled = [...(expected.feedbackHandled ?? []), ...handled].slice(-50)
-  expected.feedbackInFix = []
-  feedbackAnswered(entry, handled)
-
-  sameStored(entry, expected)
-  assert.deepEqual(Object.keys(entry).slice(-2), ['feedbackHandled', 'feedbackInFix'])
 })
 
 test('noteQueued: a note joins the one that waits after a blank line, and stands alone with none waiting', () => {
   for (const waiting of [null, '', 'Use the new flag.']) {
     const entry = freshPr('implement', AT)
 
-    entry.pendingNote = waiting
+    entry.notes.queued = waiting
 
     const expected = structuredClone(entry)
 
-    expected.pendingNote = [expected.pendingNote, 'Keep the old name.'].filter(Boolean).join('\n\n')
+    expected.notes.queued = [expected.notes.queued, 'Keep the old name.'].filter(Boolean).join('\n\n')
     noteQueued(entry, 'Keep the old name.')
     sameStored(entry, expected, String(waiting))
   }
 
   const joined = freshPr('implement', AT)
 
-  joined.pendingNote = 'Use the new flag.'
+  joined.notes.queued = 'Use the new flag.'
   noteQueued(joined, 'Keep the old name.')
-  assert.equal(joined.pendingNote, 'Use the new flag.\n\nKeep the old name.')
+  assert.equal(joined.notes.queued, 'Use the new flag.\n\nKeep the old name.')
 })
 
 test('noteRecorded: the note goes last and only the last 20 are kept', () => {
@@ -2412,80 +2571,56 @@ test('noteRecorded: the note goes last and only the last 20 are kept', () => {
     const entry = freshPr('implement', AT)
     const record = noteRecord('Keep the old name.', null)
 
-    entry.noteHistory = Array.from({ length: earlier }, (_, i) => noteRecord(`note ${i}`, 'P1-01-implement'))
+    entry.notes.records = Array.from({ length: earlier }, (_, i) => noteRecord(`note ${i}`, 'P1-01-implement'))
 
     const expected = structuredClone(entry)
 
-    expected.noteHistory = [...(expected.noteHistory ?? []), record].slice(-20)
+    expected.notes.records = [...expected.notes.records, record].slice(-20)
     noteRecorded(entry, record)
     sameStored(entry, expected, String(earlier))
-    assert.equal(entry.noteHistory.length, Math.min(earlier + 1, 20), String(earlier))
-    assert.equal(entry.noteHistory.at(-1), record, String(earlier))
+    assert.equal(entry.notes.records.length, Math.min(earlier + 1, 20), String(earlier))
+    assert.equal(entry.notes.records.at(-1), record, String(earlier))
   }
 })
 
-test('noteRecorded: on an entry with no notes yet, the history is created at the end', () => {
+test('notesRead: each waiting note gets the run, and a note already read stays as it is', () => {
   const entry = freshPr('implement', AT)
-  const record = noteRecord('Keep the old name.', null)
 
-  delete entry.noteHistory
+  entry.notes.records = [noteRecord('Read before.', 'P1-01-brief'), noteRecord('Keep the old name.', null)]
 
   const expected = structuredClone(entry)
 
-  expected.noteHistory = [...(expected.noteHistory ?? []), record].slice(-20)
-  noteRecorded(entry, record)
-  sameStored(entry, expected)
-  assert.equal(Object.keys(entry).at(-1), 'noteHistory')
-})
-
-test('notesRead: each waiting note gets the run, and a note already read or with no run key stays as it is', () => {
-  const entry = freshPr('implement', AT)
-  const older = noteRecord('From an older ledger.', null)
-
-  delete older.run
-  entry.noteHistory = [noteRecord('Read before.', 'P1-01-brief'), older, noteRecord('Keep the old name.', null)]
-
-  const expected = structuredClone(entry)
-
-  for (const record of expected.noteHistory ?? []) {
-    if (record.run === null) {
-      record.run = RUN
-    }
-  }
-
+  expected.notes.records[1].run = RUN
   notesRead(entry, RUN)
 
   sameStored(entry, expected)
   assert.deepEqual(
-    entry.noteHistory.map((record) => record.run),
-    ['P1-01-brief', undefined, RUN],
+    entry.notes.records.map((record) => record.run),
+    ['P1-01-brief', RUN],
   )
 })
 
-test('noteToBrief: the pending note goes last into the brief answers, as an answer to no question', () => {
+test('noteToBrief: the queued note goes last into the brief answers, as an answer to no question', () => {
   const entry = freshPr('brief', AT)
 
-  entry.briefAnswers = [{ question: 'Which flag?', answer: 'The new one.' }]
-  entry.pendingNote = 'Keep the old name.'
+  entry.brief.answers = [{ question: 'Which flag?', answer: 'The new one.' }]
+  entry.notes.queued = 'Keep the old name.'
 
   const expected = structuredClone(entry)
 
-  if (expected.pendingNote) {
-    expected.briefAnswers = [...(expected.briefAnswers ?? []), { question: null, answer: expected.pendingNote }]
-    expected.pendingNote = null
-  }
-
+  expected.brief.answers = [...expected.brief.answers, { question: null, answer: 'Keep the old name.' }]
+  expected.notes.queued = null
   noteToBrief(entry)
 
   sameStored(entry, expected)
-  assert.deepEqual(entry.briefAnswers.at(-1), { question: null, answer: 'Keep the old name.' })
+  assert.deepEqual(entry.brief.answers.at(-1), { question: null, answer: 'Keep the old name.' })
 })
 
-test('noteToBrief: with no note pending, nothing changes', () => {
+test('noteToBrief: with no note queued, nothing changes', () => {
   for (const waiting of [null, '']) {
     const entry = freshPr('brief', AT)
 
-    entry.pendingNote = waiting
+    entry.notes.queued = waiting
 
     const unchanged = structuredClone(entry)
 
@@ -2511,41 +2646,43 @@ test('attemptTaken: one more attempt of the role, and the other roles keep their
 test('sessionStarted: the new session, which has cost nothing yet', () => {
   const entry = freshPr('implement', AT)
 
-  entry.sessionId = 'session-1'
-  entry.sessionCostUsd = 1.5
+  entry.session = { id: 'session-1', costUsd: 1.5 }
 
   const expected = structuredClone(entry)
 
-  expected.sessionId = 'session-2'
-  expected.sessionCostUsd = 0
+  expected.session = { id: 'session-2', costUsd: 0 }
   sessionStarted(entry, 'session-2')
   sameStored(entry, expected)
 })
 
-test('sessionLost: no session and no cost of one', () => {
+test('sessionLost: no session', () => {
   const entry = freshPr('implement', AT)
 
-  entry.sessionId = 'session-1'
-  entry.sessionCostUsd = 1.5
+  entry.session = { id: 'session-1', costUsd: 1.5 }
 
   const expected = structuredClone(entry)
 
-  expected.sessionId = null
-  expected.sessionCostUsd = 0
+  expected.session = null
   sessionLost(entry)
   sameStored(entry, expected)
 })
 
-test('sessionCostReported: the cost the agent reported for the whole session', () => {
+test('sessionCostReported: the cost the agent reported for the whole session, and nothing with no session', () => {
   const entry = freshPr('implement', AT)
 
-  entry.sessionCostUsd = 1.5
+  entry.session = { id: 'session-1', costUsd: 1.5 }
 
   const expected = structuredClone(entry)
 
-  expected.sessionCostUsd = 2.25
+  expected.session.costUsd = 2.25
   sessionCostReported(entry, 2.25)
   sameStored(entry, expected)
+
+  const none = freshPr('implement', AT)
+  const unchanged = structuredClone(none)
+
+  sessionCostReported(none, 2.25)
+  sameStored(none, unchanged)
 })
 
 test('runCost: the cost of the run adds to the PR, rounded to four places', () => {
@@ -2567,17 +2704,12 @@ test('implementerModelChosen: a raised model stays raised, and the flag is writt
     { before: false, raised: false, after: false },
     { before: false, raised: true, after: true },
     { before: true, raised: false, after: true },
-    { before: undefined, raised: false, after: false },
   ]
 
   for (const { before, raised, after } of cases) {
     const entry = freshPr('implement', AT)
 
-    if (before === undefined) {
-      delete entry.modelRaised
-    } else {
-      entry.modelRaised = before
-    }
+    entry.modelRaised = before
 
     const expected = structuredClone(entry)
 
@@ -2592,15 +2724,15 @@ test('briefDriftRead: the heads that merged with another patch than the brief sa
   const entry = freshPr('implement', AT)
   const drift = [{ id: 'P0', sha: OLD_SHA }]
 
-  entry.briefDrift = [{ id: 'P9', sha: SHA }]
+  entry.brief.drift = [{ id: 'P9', sha: SHA }]
 
   const expected = structuredClone(entry)
 
-  expected.briefDrift = drift
+  expected.brief.drift = drift
   briefDriftRead(entry, drift)
 
   sameStored(entry, expected)
-  assert.equal(entry.briefDrift, drift)
+  assert.equal(entry.brief.drift, drift)
 })
 
 test('reported: the last report of the implementer, READY or BLOCKED', () => {
@@ -2608,28 +2740,23 @@ test('reported: the last report of the implementer, READY or BLOCKED', () => {
   const report = { status: 'READY', summary: 'Done.', pr: 7, headSha: SHA }
   const expected = structuredClone(entry)
 
-  expected.ready = report
+  expected.report = report
   reported(entry, report)
 
   sameStored(entry, expected)
-  assert.equal(entry.ready, report)
+  assert.equal(entry.report, report)
 })
 
-test('runSucceeded: no failures in a row, a key created at the end on an entry with none', () => {
-  for (const streak of [3, undefined]) {
-    const entry = freshPr('implement', AT)
+test('runSucceeded: no failures in a row, and the back-off keeps its time', () => {
+  const entry = freshPr('implement', AT)
 
-    if (streak !== undefined) {
-      entry.failStreak = streak
-    }
+  entry.backoff = { failures: 3, until: LATER }
 
-    const expected = structuredClone(entry)
+  const expected = structuredClone(entry)
 
-    expected.failStreak = 0
-    runSucceeded(entry)
-    sameStored(entry, expected, String(streak))
-    assert.equal(Object.keys(entry).at(-1), 'failStreak', String(streak))
-  }
+  expected.backoff.failures = 0
+  runSucceeded(entry)
+  sameStored(entry, expected)
 })
 
 test('runErred: the error of the run, or null when it named none', () => {
@@ -2668,38 +2795,35 @@ test('reportCheckFailed: why GitHub could not be read to check the report', () =
 })
 
 test('backedOff: one more failure in a row, and the wait doubles up to 30 minutes', () => {
-  for (const streak of [undefined, 0, 2, 4, 9]) {
+  for (const failures of [0, 2, 4, 9]) {
     const entry = freshPr('implement', AT)
 
-    if (streak !== undefined) {
-      entry.failStreak = streak
-    }
+    entry.backoff.failures = failures
 
     const expected = structuredClone(entry)
 
-    expected.failStreak = (expected.failStreak ?? 0) + 1
-    expected.retryAfter = new Date(Date.parse(AT) + Math.min(2 ** expected.failStreak, 30) * 60_000).toISOString()
+    expected.backoff.failures += 1
+    expected.backoff.until = new Date(Date.parse(AT) + Math.min(2 ** expected.backoff.failures, 30) * 60_000).toISOString()
     backedOff(entry, AT)
-    sameStored(entry, expected, String(streak))
+    sameStored(entry, expected, String(failures))
   }
 
   const first = freshPr('implement', AT)
   const long = freshPr('implement', AT)
 
-  long.failStreak = 9
+  long.backoff.failures = 9
   backedOff(first, AT)
   backedOff(long, AT)
 
-  assert.deepEqual([first.failStreak, first.retryAfter], [1, '2001-02-03T04:07:06.000Z'])
-  assert.deepEqual([long.failStreak, long.retryAfter], [10, '2001-02-03T04:35:06.000Z'])
-  assert.equal(Object.keys(first).at(-1), 'failStreak')
+  assert.deepEqual(first.backoff, { failures: 1, until: '2001-02-03T04:07:06.000Z' })
+  assert.deepEqual(long.backoff, { failures: 10, until: '2001-02-03T04:35:06.000Z' })
 })
 
 test('commandsStarted: the cleanup is owed for the head, then the commands run', () => {
   const entry = claimedEntry()
   const expected = structuredClone(entry)
 
-  expected.preVerifyCleanup = SHA
+  expected.commandsCleanup = SHA
   setStatus(expected, 'pre-verify', { kind: 'running', code: 'commands', sha: SHA }, LATER)
   commandsStarted(entry, { sha: SHA, at: LATER })
 
@@ -2710,25 +2834,31 @@ test('commandsStarted: the cleanup is owed for the head, then the commands run',
 test('commandsCleaned: no cleanup is owed', () => {
   const entry = claimedEntry()
 
-  entry.preVerifyCleanup = SHA
+  entry.commandsCleanup = SHA
 
   const expected = structuredClone(entry)
 
-  expected.preVerifyCleanup = null
+  expected.commandsCleanup = null
   commandsCleaned(entry)
   sameStored(entry, expected)
 })
 
-test('commandsRan: the results of the commands, keys in the order sha, at, results', () => {
+test('commandsRan: the results of the commands on the claim, and nothing with no claim', () => {
   const entry = claimedEntry()
   const results = [{ command: 'npm test', stage: 'ready', level: 'required', result: 'pass', summary: 'exit 0', tail: '', changes: [] }]
   const expected = structuredClone(entry)
 
-  expected.preVerify = { sha: SHA, at: AT, results }
+  expected.claim.results = { sha: SHA, at: AT, results }
   commandsRan(entry, { results, at: AT, sha: SHA })
 
   sameStored(entry, expected)
-  assert.deepEqual(Object.keys(entry.preVerify), ['sha', 'at', 'results'])
+  assert.deepEqual(Object.keys(entry.claim.results), ['sha', 'at', 'results'])
+
+  const unclaimed = entryWith({ state: 'implementing' })
+
+  commandsRan(unclaimed, { results, at: AT, sha: SHA })
+  commandsPassed(unclaimed, { sha: SHA, key: '{}', at: AT })
+  assert.equal(unclaimed.claim, null)
 })
 
 test('delegateRunStarted: one more delegate run', () => {
@@ -2803,25 +2933,21 @@ test('delegateLimitNotified: the limit of the delegate is said once', () => {
 
 test('tickFailed: the first error of a tick counts, and every error replaces the last one', () => {
   const cases = [
-    { name: 'first error ever', errors: undefined, first: true },
+    { name: 'first error ever', errors: 0, first: true },
     { name: 'first error of this tick', errors: 2, first: true },
     { name: 'another error of the same tick', errors: 3, first: false },
-    { name: 'another error with no count yet', errors: undefined, first: false },
   ]
 
   for (const { name, errors, first } of cases) {
     const entry = freshPr('implement', AT)
 
     entry.lastError = 'earlier'
-
-    if (errors !== undefined) {
-      entry.tickErrors = errors
-    }
+    entry.tickErrors = errors
 
     const expected = structuredClone(entry)
 
     if (first) {
-      expected.tickErrors = (expected.tickErrors ?? 0) + 1
+      expected.tickErrors += 1
     }
 
     expected.lastError = 'Error: boom'
@@ -2830,71 +2956,94 @@ test('tickFailed: the first error of a tick counts, and every error replaces the
   }
 })
 
-test('tickFailed: the first error on an entry with no count creates the count at the end', () => {
+test('tickPassed: the count of errors goes back to 0', () => {
   const entry = freshPr('implement', AT)
 
-  tickFailed(entry, { error: 'Error: boom', first: true })
+  entry.tickErrors = 4
 
-  assert.deepEqual([entry.tickErrors, entry.lastError], [1, 'Error: boom'])
-  assert.equal(Object.keys(entry).at(-1), 'tickErrors')
-})
+  const expected = structuredClone(entry)
 
-test('tickPassed: the count of errors goes back to 0, a key created at the end on an entry with none', () => {
-  for (const errors of [4, undefined]) {
-    const entry = freshPr('implement', AT)
-
-    if (errors !== undefined) {
-      entry.tickErrors = errors
-    }
-
-    const expected = structuredClone(entry)
-
-    expected.tickErrors = 0
-    tickPassed(entry)
-    sameStored(entry, expected, String(errors))
-    assert.equal(Object.keys(entry).at(-1), 'tickErrors', String(errors))
-  }
+  expected.tickErrors = 0
+  tickPassed(entry)
+  sameStored(entry, expected)
 })
 
 test('labelsWritten: the labels GitHub took, and no error', () => {
   const entry = mergeEntry()
   const labels = ['rollout:merge']
 
-  entry.stageLabelError = 'gh: 502 Bad Gateway'
+  entry.labels.error = 'gh: 502 Bad Gateway'
 
   const expected = structuredClone(entry)
 
-  expected.stageLabels = labels
-  expected.stageLabelError = null
+  expected.labels = { set: labels, error: null }
   labelsWritten(entry, labels)
 
   sameStored(entry, expected)
-  assert.equal(entry.stageLabels, labels)
-})
-
-test('labelsWritten: on an entry with no label error yet, the error is created after the labels', () => {
-  const entry = mergeEntry()
-
-  delete entry.stageLabelError
-
-  const expected = structuredClone(entry)
-
-  expected.stageLabels = ['rollout:merge']
-  expected.stageLabelError = null
-  labelsWritten(entry, ['rollout:merge'])
-
-  sameStored(entry, expected)
-  assert.equal(Object.keys(entry).at(-1), 'stageLabelError')
+  assert.equal(entry.labels.set, labels)
 })
 
 test('labelsFailed: why GitHub did not take the labels, and the labels it shows stay', () => {
   const entry = mergeEntry()
 
-  entry.stageLabels = ['rollout:verify']
+  entry.labels.set = ['rollout:verify']
 
   const expected = structuredClone(entry)
 
-  expected.stageLabelError = 'gh: 502 Bad Gateway'
+  expected.labels.error = 'gh: 502 Bad Gateway'
   labelsFailed(entry, 'gh: 502 Bad Gateway')
   sameStored(entry, expected)
+})
+
+test('place: a move off implement drops the fix, and a move off merge drops the verification', () => {
+  const owed = entryWith({ state: 'needs_fix', pr: 7, claimedSha: SHA, fixReason: 'CI is red', fixNote: 'red' })
+
+  verifyAgain(owed, AT)
+
+  assert.deepEqual([owed.stage, Object.hasOwn(owed, 'fix')], ['pre-verify', false])
+
+  const verified = mergeEntry()
+
+  toFix(verified, 'CI is red', 'red', { code: 'ci-red', at: AT })
+
+  assert.deepEqual([verified.stage, Object.hasOwn(verified, 'verification')], ['implement', false])
+})
+
+test('place: the entry stays the same object, so a run that holds it across an await sees the move', () => {
+  const ledger = { P1: entryWith({ state: 'verified', pr: 7, claimedSha: SHA, verified: verification() }) }
+  const held = ledger.P1
+
+  toFix(held, 'CI is red', 'red', { code: 'ci-red', at: AT })
+  toMerged(held, { pr: 7 })
+
+  assert.equal(ledger.P1, held)
+  assert.equal(ledger.P1.stage, 'merged')
+})
+
+test('setStatus: a status write from brief to implement keeps the brief answers and the preview conflict, and owes no fix', () => {
+  const entry = entryWith({
+    state: 'pending',
+    briefAnswers: [{ question: 'Which file?', answer: 'lib/a.mjs' }],
+    previewConflict: `P0@${SHA}`,
+  })
+
+  const before = structuredClone(entry)
+
+  setStatus(entry, 'implement', { kind: 'waiting', code: 'slot' }, AT)
+
+  assert.deepEqual(entry, { ...before, stage: 'implement', status: slot(), fix: null })
+  assert.deepEqual(entry.brief.answers, [{ question: 'Which file?', answer: 'lib/a.mjs' }])
+  assert.equal(entry.brief.previewConflict, `P0@${SHA}`)
+
+  setStatus(entry, 'brief', { kind: 'waiting', code: 'slot' }, LATER)
+
+  assert.deepEqual(entry, { ...before, status: slot(LATER) })
+})
+
+test('waitOnStage: a retry with a written brief on a PR still on brief owes the no-report fix on implement', () => {
+  const entry = entryWith({ state: 'pending', pr: 7 })
+
+  waitOnStage(entry, 'implement', AT)
+
+  assert.deepEqual([entry.stage, entry.fix], ['implement', noReport()])
 })

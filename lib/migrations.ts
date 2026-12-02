@@ -331,12 +331,18 @@ type StoredEntry = Partial<Omit<VersionTwoEntry, 'attempts' | 'delegate'>> & {
   delegate?: Partial<VersionTwoEntry['delegate']>
 }
 
-// A ledger as JSON.parse gives it, of any version. A step passes the members it does not read through as they are.
+// A ledger as JSON.parse gives it, of any version. A step passes the members it does not read through as they are,
+// and types the entries of the version it reads.
 interface StoredLedger {
   version?: unknown
-  prs?: Record<string, StoredEntry>
+  prs?: Record<string, unknown>
   runs?: Record<string, StoredRun> | null
   [member: string]: unknown
+}
+
+// The entries of a ledger of version 1 or 2.
+function storedPrs(data: StoredLedger): Record<string, StoredEntry> {
+  return (data.prs ?? {}) as Record<string, StoredEntry>
 }
 
 // An event as the guesses read it. tsc reads no .mjs file, so the events come in as plain data.
@@ -640,11 +646,11 @@ export const MIGRATIONS: readonly Step[] = [
   {
     from: 1,
     to: 2,
-    // Old notes get no stamps, so the view keeps guessing those. The 2→3
+    // Old notes get no stamps here: the 3→4 step guesses their runs. The 2→3
     // step makes the guesses for blocks and escalations.
     apply(data, { events }) {
       const copy = structuredClone(data)
-      const prs = Object.entries(copy.prs ?? {}).map(([id, entry]): [string, VersionTwoEntry] => [id, versionTwoWithDefaults(entry)])
+      const prs = Object.entries(storedPrs(copy)).map(([id, entry]): [string, VersionTwoEntry] => [id, versionTwoWithDefaults(entry)])
 
       return { ...copy, version: 2, prs: Object.fromEntries(prs), runs: versionTwoRuns(events) }
     },
@@ -654,12 +660,25 @@ export const MIGRATIONS: readonly Step[] = [
     to: 3,
     apply(data, { events, briefs, at }) {
       const copy = structuredClone(data)
-      const prs = Object.entries(copy.prs ?? {}).map(([id, entry]): [string, VersionThreeEntry] => [
+      const prs = Object.entries(storedPrs(copy)).map(([id, entry]): [string, VersionThreeEntry] => [
         id,
         fromVersionTwo(versionTwoWithDefaults(entry), { id, briefWritten: briefs.has(id), runs: copy.runs, events, at }),
       ])
 
       return { ...copy, version: 3, prs: Object.fromEntries(prs) }
+    },
+  },
+  {
+    from: 3,
+    to: 4,
+    apply(data) {
+      const copy = structuredClone(data)
+      const prs = Object.entries(versionThreePrs(copy)).map(([id, entry]): [string, VersionFourEntry] => [
+        id,
+        fromVersionThree(entry, { id, runs: copy.runs }),
+      ])
+
+      return { ...copy, version: 4, prs: Object.fromEntries(prs) }
     },
   },
 ]
@@ -1330,11 +1349,11 @@ interface VersionFourBase<At extends Stage> {
   claim: Claim | null
 }
 
+// The brief stage owns nothing. A v3 driver sends a PR that has a number back to brief on a BLOCKED report of kind
+// brief-questions, so the number stays.
 interface VersionFourBriefEntry extends VersionFourBase<'brief'> {
   status: VersionFourStatusAt<'brief'>
-  pr: null
-  answers: { question: string | null; answer: string }[]
-  previewConflict: string | null
+  pr: number | null
 }
 
 interface VersionFourImplementEntry extends VersionFourBase<'implement'> {
@@ -1503,10 +1522,9 @@ function sourcesOf(entry: StoredVersionThree): StatusSources {
   }
 }
 
-// No v3 driver writes a PR number on brief, or leaves a PR without one from verify on, so the stored value
-// already is the one the stage's type names.
-function storedPr<Pr extends number | null>(pr: number | null | undefined): Pr {
-  return (pr ?? null) as Pr
+// No v3 driver leaves a PR without a number from verify on, so the stored value already is the one the stage's type names.
+function storedPr(pr: number | null | undefined): number {
+  return (pr ?? null) as number
 }
 
 function attemptsOf(entry: StoredVersionThree): Record<BudgetRole, number> {
@@ -1529,8 +1547,8 @@ function notifiedOf(entry: StoredVersionThree): Notified {
   }
 }
 
-// The view guesses the run that read a note an older driver recorded with no run: the PR's first brief, implement
-// or fix run that started at or after the note. The board showed that run, so the step keeps the same one.
+// Before version 4 the view guessed the run that read a note an older driver recorded with no run: the PR's first
+// brief, implement or fix run that started at or after the note. The board showed that run, so the step keeps the same one.
 function guessedRun(note: StoredNote, context: RunContext): string | null {
   const noted = Date.parse(note.at)
 
@@ -1665,7 +1683,13 @@ function baseOf<At extends Stage>(stage: At, entry: StoredVersionThree, context:
     delegate: delegateOf(entry),
     verdicts: verdictsOf(entry),
     commandsCleanup: entry.preVerifyCleanup ?? null,
-    brief: { scope: entry.briefScope ?? [], heads: entry.briefHeads ?? [] },
+    brief: {
+      scope: entry.briefScope ?? [],
+      heads: entry.briefHeads ?? [],
+      drift: entry.briefDrift ?? [],
+      answers: entry.briefAnswers ?? [],
+      previewConflict: entry.previewConflict ?? null,
+    },
     author: entry.author ?? null,
     labels: { set: entry.stageLabels ?? [], error: entry.stageLabelError ?? null },
     feedback: {
@@ -1744,6 +1768,11 @@ function mergedOf(entry: StoredVersionThree): VersionFourMerged | null {
   return { by: null, at: null, sha: entry.mergeSha, from: null, verified: null }
 }
 
+// The 2→3 step gives every entry a stage and a status of that stage, and a v3 driver keeps them so.
+function versionThreePrs(data: StoredLedger): Record<string, StoredVersionThree> {
+  return (data.prs ?? {}) as Record<string, StoredVersionThree>
+}
+
 // One stored version 3 entry as version 4 stores it. `runs` is the ledger's run records. The step reads no event,
 // no file and no clock, and changes nothing it reads. It builds every member itself, so a member it does not know
 // stays behind.
@@ -1760,9 +1789,7 @@ export function fromVersionThree(
       return {
         ...baseOf('brief', entry, context),
         status: briefStatusFour(entry.status, sources),
-        pr: storedPr<null>(entry.pr),
-        answers: entry.briefAnswers ?? [],
-        previewConflict: entry.previewConflict ?? null,
+        pr: entry.pr ?? null,
       }
     case 'implement':
       return {
@@ -1774,12 +1801,12 @@ export function fromVersionThree(
     case 'pre-verify':
       return { ...baseOf('pre-verify', entry, context), status: preVerifyStatusFour(entry.status, sources), pr: entry.pr ?? null }
     case 'verify':
-      return { ...baseOf('verify', entry, context), status: verifyStatusFour(entry.status, sources), pr: storedPr<number>(entry.pr) }
+      return { ...baseOf('verify', entry, context), status: verifyStatusFour(entry.status, sources), pr: storedPr(entry.pr) }
     case 'merge':
       return {
         ...baseOf('merge', entry, context),
         status: mergeStatusFour(entry.status, sources),
-        pr: storedPr<number>(entry.pr),
+        pr: storedPr(entry.pr),
         verification: verificationOf(entry, context),
       }
     case 'merged':

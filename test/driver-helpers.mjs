@@ -294,8 +294,8 @@ export function verifiableDriver({ gates, deviations, runCommand, rules = [] } =
 
   answer(rules)
 
-  entry.briefScope = ['lib/**']
-  entry.ready = { status: 'READY', deviations }
+  entry.brief.scope = ['lib/**']
+  entry.report = { status: 'READY', deviations }
   setup.gate.facts = { files: [{ status: 'modified', path: 'README.md' }] }
 
   if (gates) {

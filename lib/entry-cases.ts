@@ -1,7 +1,8 @@
 // Shapes the entry types must refuse. Nothing imports this module. tsc reads it, and each
 // expected error below fails `npm run typecheck` once the types start to accept its line.
-import type { Entry, Fix, ImplementStatus, IsoTime, MergeStatus, Placed, Verification } from './state.ts'
-import type { EntryView, PrEntry } from './transitions.ts'
+import { fromVersionThree } from './migrations.ts'
+import type { Entry, Fix, ImplementStatus, IsoTime, MergeStatus, NeedsYouOf, Placed, Question, RunningOf, Verification } from './state.ts'
+import type { EntryView } from './transitions.ts'
 
 export function mergePlaced(status: MergeStatus, pr: number, verification: Verification): Placed<'merge'> {
   return { status, pr, verification }
@@ -43,6 +44,11 @@ export function verificationBeforeStage(entry: Entry): Verification | null {
   return entry.verification
 }
 
+export function versionThreeName(stored: Entry): unknown {
+  // @ts-expect-error Version 4 keeps the claimed head in `claim`.
+  return stored.claimedSha
+}
+
 export function implementStatus(run: string, since: IsoTime): ImplementStatus {
   return { kind: 'running', code: 'implement', run, since }
 }
@@ -52,7 +58,25 @@ export function verifyStatusOnImplement(sha: string, run: string, since: IsoTime
   return { kind: 'running', code: 'verify', sha, run, since }
 }
 
-export function entryAsView(entry: PrEntry): EntryView {
+export function closedWithoutFrom(since: IsoTime): NeedsYouOf<'closed'> {
+  // @ts-expect-error A close keeps the status it replaced, or null.
+  return { kind: 'needs-you', code: 'closed', since }
+}
+
+export function delegateWithoutAsked(run: string, since: IsoTime): RunningOf<'delegate'> {
+  // @ts-expect-error A running delegate holds the question it works on, or null.
+  return { kind: 'running', code: 'delegate', question: 'needs-decision', run, since }
+}
+
+export function delegateWithAsked(asked: Question, run: string, since: IsoTime): RunningOf<'delegate'> {
+  return { kind: 'running', code: 'delegate', question: asked.kind, asked, run, since }
+}
+
+export function migratedEntry(stored: Parameters<typeof fromVersionThree>[0], id: string): Entry {
+  return fromVersionThree(stored, { id })
+}
+
+export function entryAsView(entry: Entry): EntryView {
   return entry
 }
 
@@ -76,10 +100,10 @@ export function attemptOfView(entry: EntryView): void {
 
 export function briefAnswerOfView(entry: EntryView): void {
   // @ts-expect-error An array of the view refuses a push.
-  entry.briefAnswers.push({ question: null, answer: 'planted' })
+  entry.brief.answers.push({ question: null, answer: 'planted' })
 }
 
-export function viewAsEntry(entry: EntryView): PrEntry {
+export function viewAsEntry(entry: EntryView): Entry {
   // @ts-expect-error A view never turns back into an entry that can be written.
   return entry
 }

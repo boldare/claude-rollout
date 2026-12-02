@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { applyNote, commandEffect } from '../lib/driver/commands.ts'
 import { driverLogin } from '../lib/github.mjs'
+import { freshPr } from '../lib/ledger.mjs'
 import { approveRefusal } from '../lib/judge.mjs'
 import { implementPrompt } from '../lib/prompts.mjs'
 import { codeScanningQuestion, DISPUTE, toBlocked } from '../lib/transitions.ts'
@@ -13,8 +14,10 @@ import { agentResult, driverFor, apply, modelDriver, SHA } from './driver-helper
 
 const AT_WORK = 'an agent is working on this PR'
 const WAITS_FOR_WORDS = 'this PR waits for your answer: rollout note A1 "..."'
-const VERIFIED = { sha: SHA, patchId: 'patch-a1', at: at(80) }
-const FINDINGS_FIX = { reason: 'verifier-findings', note: '<findings>', since: at(50) }
+const VERIFIED = { sha: SHA, at: at(80), patchId: 'patch-a1', run: null }
+const FINDINGS_FIX = { reason: 'verifier-findings', text: 'verifier findings', note: '<findings>', since: at(50), firstRun: false }
+const CLAIM = { sha: SHA, at: null, ciPendingSince: null, outOfScope: [], workflowFiles: [], criteria: null, commands: null, results: null }
+const SESSION = { id: 'session-1', costUsd: 0 }
 const HOLD = { at: at(70), by: 'maintainer', reason: null }
 // The obstacle of STATUS_SAMPLES, as the fix retry carries it.
 const OBSTACLE_NOTE = 'Keep the old flag?\nThe plan names both.\n\nEvidence: cli.mjs:12 still reads it.'
@@ -22,12 +25,14 @@ const NOTE = 'Rename the field to partnerId.'
 
 // An entry as a driver of this version writes it. `status` adds to the sample data.
 function staged(stage, kind, code, { status = {}, ...fields } = {}) {
-  return { hold: null, fix: null, ...fields, stage, status: { ...sampleStatus(kind, code), ...status } }
+  const owned = stage === 'implement' ? { fix: null } : {}
+
+  return { ...freshPr(stage), hold: null, ...owned, ...fields, stage, status: { ...sampleStatus(kind, code), ...status } }
 }
 
 // A1 verified and on merge, with the status of `code`.
 function onMerge(kind, code, fields = {}) {
-  return staged('merge', kind, code, { pr: 11, author: 'demo-bot', claimedSha: SHA, verified: VERIFIED, approved: null, ...fields })
+  return staged('merge', kind, code, { pr: 11, author: 'demo-bot', claim: CLAIM, verification: VERIFIED, approval: null, ...fields })
 }
 
 function atWorkOf(role) {
@@ -82,7 +87,7 @@ function applied(manifest, driver, command) {
 
   if (effect.applies) {
     assert.deepEqual(
-      { stage: entry.stage, status: untimed(entry.status), fix: untimed(entry.fix) },
+      { stage: entry.stage, status: untimed(entry.status), fix: untimed(entry.fix ?? null) },
       { stage: effect.stage, status: untimed(effect.status), fix: untimed(effect.fix) },
     )
   } else {
@@ -503,7 +508,7 @@ test('retry: any running status, or atWork set (a delegate included)', () => {
   const cases = [
     [staged('implement', 'running', 'fix', { pr: 11, fix: FINDINGS_FIX, attempts: SPENT }), 'fix'],
     [staged('implement', 'needs-you', 'obstacle', { pr: 11, attempts: SPENT }), 'delegate'],
-    [staged('pre-verify', 'running', 'commands', { pr: 11, claimedSha: SHA, attempts: SPENT }), 'gate'],
+    [staged('pre-verify', 'running', 'commands', { pr: 11, claim: CLAIM, attempts: SPENT }), 'gate'],
     // The driver's own merge has no run behind it in `running`.
     [onMerge('running', 'merge', { attempts: SPENT }), null],
   ]
@@ -524,7 +529,7 @@ test('retry: any running status, or atWork set (a delegate included)', () => {
 
 // The driver settles the status before the lookup, so this effect is not the one before it.
 test('retry: a running status whose run is gone resumes first, as advance would', () => {
-  const { manifest, driver } = driverFor({ A1: staged('implement', 'running', 'implement', { sessionId: 'session-1', attempts: SPENT }) })
+  const { manifest, driver } = driverFor({ A1: staged('implement', 'running', 'implement', { session: SESSION, attempts: SPENT }) })
   const events = apply(manifest, driver, RETRY)
   const entry = driver.ledger.prs.A1
 
@@ -552,14 +557,14 @@ test('retry: brief · needs-you: attempts-exhausted', () => {
   const exhausted = staged('brief', 'needs-you', 'attempts-exhausted', {
     status: { role: 'brief', limit: 2 },
     attempts: SPENT,
-    briefAnswers,
+    brief: { ...freshPr().brief, answers: briefAnswers },
   })
 
   const { events, entry } = retried(exhausted)
 
   assert.deepEqual(events, [{ id: 'A1', kind: 'retry', stage: 'brief', status: 'waiting', code: 'slot' }])
   assert.deepEqual(place(entry), ['brief', 'waiting', 'slot'])
-  assert.deepEqual(entry.briefAnswers, briefAnswers)
+  assert.deepEqual(entry.brief.answers, briefAnswers)
   assert.deepEqual(entry.attempts, RESET)
 })
 
@@ -573,21 +578,21 @@ test('retry: a PR on brief whose brief file exists takes the implement row of th
 })
 
 test('retry: implement · needs-you: obstacle', () => {
-  const owed = { pr: 11, sessionId: 'session-1', fix: FINDINGS_FIX, fixReason: 'verifier findings', fixNote: '<findings>', attempts: SPENT }
+  const owed = { pr: 11, session: SESSION, fix: FINDINGS_FIX, attempts: SPENT }
   const { events, entry, effect } = retried(staged('implement', 'needs-you', 'obstacle', owed))
   const note = `${OBSTACLE_NOTE}\n\n<findings>`
 
   assert.deepEqual(events, [{ id: 'A1', kind: 'retry', stage: 'implement', status: 'waiting', code: 'slot' }])
   assert.deepEqual(place(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual(untimed(entry.fix), { reason: 'retry', note })
-  assert.deepEqual([entry.fixReason, entry.fixNote], ['retry', note])
+  assert.deepEqual(untimed(entry.fix), { reason: 'retry', text: 'retry', note, firstRun: false })
+  assert.deepEqual([entry.fix?.text, entry.fix?.note], ['retry', note])
   assert.equal(effect.fix.reason, 'retry')
   assert.deepEqual(entry.attempts, RESET)
 })
 
 test('retry: an obstacle, then a tick: the fix run reads the obstacle and the reason retry', async () => {
   const setup = modelDriver({
-    A1: staged('implement', 'needs-you', 'obstacle', { sessionId: 'session-1', attempts: { ...RESET, implement: 1 } }),
+    A1: staged('implement', 'needs-you', 'obstacle', { session: SESSION, attempts: { ...RESET, implement: 1 } }),
   })
 
   apply(setup.manifest, setup.driver, RETRY)
@@ -611,11 +616,9 @@ test('retry: implement · needs-you: attempts-exhausted', () => {
   const owed = {
     status: { role: 'fix', limit: 4 },
     pr: 11,
-    sessionId: 'session-1',
-    claimedSha: SHA,
+    session: SESSION,
+    claim: CLAIM,
     fix: FINDINGS_FIX,
-    fixReason: 'verifier findings',
-    fixNote: '<findings>',
     attempts: SPENT,
   }
 
@@ -624,17 +627,17 @@ test('retry: implement · needs-you: attempts-exhausted', () => {
   assert.deepEqual(events, [{ id: 'A1', kind: 'retry', stage: 'implement', status: 'waiting', code: 'slot' }])
   assert.deepEqual(place(entry), ['implement', 'waiting', 'slot'])
   assert.deepEqual(entry.fix, FINDINGS_FIX)
-  assert.deepEqual([entry.fixReason, entry.fixNote, entry.implementCutOff], ['verifier findings', '<findings>', false])
+  assert.deepEqual([entry.fix?.text, entry.fix?.note, entry.fix?.firstRun ?? false], ['verifier findings', '<findings>', false])
   assert.deepEqual(entry.attempts, RESET)
 })
 
 test('retry: verify · needs-you: attempts-exhausted', () => {
-  const claim = { status: { role: 'verify', limit: 3 }, pr: 11, claimedSha: SHA, claimPatchId: 'patch-a1', attempts: SPENT }
+  const claim = { status: { role: 'verify', limit: 3 }, pr: 11, claim: CLAIM, patch: { id: 'patch-a1', since: at(70) }, attempts: SPENT }
   const { events, entry } = retried(staged('verify', 'needs-you', 'attempts-exhausted', claim))
 
   assert.deepEqual(events, [{ id: 'A1', kind: 'retry', stage: 'verify', status: 'waiting', code: 'slot' }])
   assert.deepEqual(place(entry), ['verify', 'waiting', 'slot'])
-  assert.equal(entry.claimedSha, SHA)
+  assert.equal(entry.claim?.sha, SHA)
   assert.deepEqual(entry.attempts, RESET)
 })
 
@@ -642,12 +645,12 @@ test('retry: any needs-you: errors', () => {
   const parked = { status: 'READY', pr: 12, headSha: SHA, summary: 'Done.' }
   const cases = [
     [staged('brief', 'needs-you', 'errors'), ['brief', 'waiting', 'slot']],
-    [staged('implement', 'needs-you', 'errors', { sessionId: 'session-1' }), ['implement', 'waiting', 'slot']],
+    [staged('implement', 'needs-you', 'errors', { session: SESSION }), ['implement', 'waiting', 'slot']],
     [staged('implement', 'needs-you', 'errors', { pr: 11, fix: FINDINGS_FIX }), ['implement', 'waiting', 'slot']],
-    [staged('verify', 'needs-you', 'errors', { pr: 11, claimedSha: SHA }), ['verify', 'waiting', 'slot']],
-    [staged('pre-verify', 'needs-you', 'errors', { pr: 11, claimedSha: SHA }), ['pre-verify', 'waiting', 'ci']],
+    [staged('verify', 'needs-you', 'errors', { pr: 11, claim: CLAIM }), ['verify', 'waiting', 'slot']],
+    [staged('pre-verify', 'needs-you', 'errors', { pr: 11, claim: CLAIM }), ['pre-verify', 'waiting', 'ci']],
     [
-      staged('pre-verify', 'needs-you', 'errors', { sessionId: 'session-1', reportUnchecked: true, ready: parked }),
+      staged('pre-verify', 'needs-you', 'errors', { session: SESSION, reportUnchecked: true, report: parked }),
       ['pre-verify', 'waiting', 'github'],
     ],
     [onMerge('needs-you', 'errors'), ['merge', 'waiting', 'gate-pending']],
@@ -664,21 +667,21 @@ test('retry: any needs-you: errors', () => {
 })
 
 test('retry: an implement PR with work and no fix owed resumes it as after a cut-off fix run', () => {
-  const { entry } = retried(staged('implement', 'needs-you', 'errors', { pr: 11, sessionId: 'session-1' }))
+  const { entry } = retried(staged('implement', 'needs-you', 'errors', { pr: 11, session: SESSION }))
 
   assert.equal(entry.fix.reason, 'no-report')
-  assert.equal(entry.implementCutOff, false)
+  assert.equal(entry.fix?.firstRun ?? false, false)
 })
 
 // The driver reads these on GitHub every tick, so retry only resets the budgets.
 test('retry: closed, gate-blocked, code-scanning-alerts', () => {
-  const owed = { pr: 11, fix: FINDINGS_FIX, fixReason: 'verifier findings', fixNote: '<findings>' }
+  const owed = { pr: 11, fix: FINDINGS_FIX }
   const gate = { action: 'block', code: 'draft', reasons: ['the PR is a draft'], at: at(85) }
   const cases = [
     staged('implement', 'needs-you', 'closed', owed),
     onMerge('needs-you', 'closed'),
     onMerge('needs-you', 'gate-blocked', { gate }),
-    staged('pre-verify', 'needs-you', 'code-scanning-alerts', { pr: 11, claimedSha: SHA }),
+    staged('pre-verify', 'needs-you', 'code-scanning-alerts', { pr: 11, claim: CLAIM }),
     onMerge('needs-you', 'code-scanning-alerts'),
   ]
 
@@ -694,12 +697,12 @@ test('retry: closed, gate-blocked, code-scanning-alerts', () => {
 })
 
 test('retry: a PR closed with a note kept meanwhile stays closed, its note and verification kept for the reopen', () => {
-  const approved = { sha: SHA, patchId: 'patch-a1', at: at(81), channel: 'inbox' }
-  const { events, entry, before } = retried(onMerge('needs-you', 'closed', { approved, pendingNote: NOTE }))
+  const approved = { sha: SHA, at: at(81), patchId: 'patch-a1', channel: 'inbox', by: null, review: null, reviewError: null }
+  const { events, entry, before } = retried(onMerge('needs-you', 'closed', { approval: approved, notes: { queued: NOTE, records: [] } }))
 
   assert.deepEqual(events, [{ id: 'A1', kind: 'retry', stage: 'merge', status: 'needs-you', code: 'closed' }])
   assert.deepEqual(entry.status, before.status)
-  assert.deepEqual([entry.verified, entry.approved, entry.pendingNote], [VERIFIED, approved, NOTE])
+  assert.deepEqual([entry.verification, entry.approval, entry.notes.queued], [VERIFIED, approved, NOTE])
 })
 
 test('retry: merge · needs-you: merge-refused', () => {
@@ -708,7 +711,7 @@ test('retry: merge · needs-you: merge-refused', () => {
 
   assert.deepEqual(events, [{ id: 'A1', kind: 'retry', stage: 'merge', status: 'waiting', code: 'gate-pending' }])
   assert.deepEqual(place(entry), ['merge', 'waiting', 'gate-pending'])
-  assert.deepEqual([entry.gate, entry.verified, entry.attempts], [null, VERIFIED, RESET])
+  assert.deepEqual([entry.gate, entry.verification, entry.attempts], [null, VERIFIED, RESET])
   assert.deepEqual(effect.drops, [])
 })
 
@@ -727,25 +730,25 @@ test('retry: implement · waiting: backoff, and backoff on brief and verify', ()
   const cases = [
     staged('brief', 'waiting', 'backoff'),
     staged('implement', 'waiting', 'backoff', { pr: 11, fix: { reason: 'no-report', note: '', since: at(60) } }),
-    staged('verify', 'waiting', 'backoff', { pr: 11, claimedSha: SHA }),
+    staged('verify', 'waiting', 'backoff', { pr: 11, claim: CLAIM }),
   ]
 
   for (const fixture of cases) {
-    const { entry } = retried({ ...fixture, retryAfter: later, failStreak: 2 })
+    const { entry } = retried({ ...fixture, backoff: { failures: 2, until: later } })
 
     assert.deepEqual(place(entry), [fixture.stage, 'waiting', 'slot'])
-    assert.deepEqual([entry.retryAfter, entry.failStreak], [null, 0])
+    assert.deepEqual([entry.backoff.until, entry.backoff.failures], [null, 0])
   }
 })
 
 test('retry: implement · waiting, with or without a fix owed', () => {
-  const owed = { pr: 11, claimedSha: SHA, fix: FINDINGS_FIX, fixReason: 'verifier findings', fixNote: '<findings>', attempts: SPENT }
+  const owed = { pr: 11, claim: CLAIM, fix: FINDINGS_FIX, attempts: SPENT }
   const { events, entry, before } = retried(staged('implement', 'waiting', 'slot', owed))
 
   assert.deepEqual(events, [{ id: 'A1', kind: 'retry', stage: 'implement', status: 'waiting', code: 'slot' }])
   assert.deepEqual([entry.stage, entry.status], [before.stage, before.status])
   assert.deepEqual(entry.fix, FINDINGS_FIX)
-  assert.deepEqual([entry.fixReason, entry.fixNote, entry.verified], ['verifier findings', '<findings>', null])
+  assert.deepEqual([entry.fix?.text, entry.fix?.note, entry.verification ?? null], ['verifier findings', '<findings>', null])
   assert.deepEqual(entry.attempts, RESET)
 
   const fresh = retried(staged('implement', 'waiting', 'slot'))
@@ -756,7 +759,7 @@ test('retry: implement · waiting, with or without a fix owed', () => {
 })
 
 test('retry: pre-verify · waiting', () => {
-  const { events, entry, before } = retried(staged('pre-verify', 'waiting', 'ci', { pr: 11, claimedSha: SHA }))
+  const { events, entry, before } = retried(staged('pre-verify', 'waiting', 'ci', { pr: 11, claim: CLAIM }))
 
   assert.deepEqual(events, [{ id: 'A1', kind: 'retry', stage: 'pre-verify', status: 'waiting', code: 'ci' }])
   assert.deepEqual(entry.status, before.status)
@@ -815,11 +818,11 @@ test('retry resets the attempts, the refunds, the failure streak, the errors and
 
   assert.deepEqual(entry.attempts, { implement: 0, fix: 0, verify: 0, brief: 0 })
   assert.equal(entry.refunds, 0)
-  assert.equal(entry.failStreak, 0)
+  assert.equal(entry.backoff.failures, 0)
   assert.equal(entry.tickErrors, 0)
-  assert.equal(entry.retryAfter, null)
+  assert.equal(entry.backoff.until, null)
   assert.equal(entry.fix.reason, 'no-report')
-  assert.deepEqual(entry.briefAnswers, briefAnswers)
+  assert.deepEqual(entry.brief.answers, briefAnswers)
 })
 
 test('note on needs_fix is queued for the fix run and keeps the reason it waits with', () => {
@@ -839,16 +842,16 @@ test('note on needs_fix is queued for the fix run and keeps the reason it waits 
 
   const entry = driver.ledger.prs.A1
 
-  assert.equal(entry.fixReason, 'verifier findings')
-  assert.equal(entry.fixNote, '<findings>')
-  assert.equal(entry.pendingNote, 'Keep the old flag.')
+  assert.equal(entry.fix?.text, 'verifier findings')
+  assert.equal(entry.fix?.note, '<findings>')
+  assert.equal(entry.notes.queued, 'Keep the old flag.')
   assert.equal(entry.attempts.fix, 3)
   assert.equal(entry.fix.reason, 'verifier-findings')
 
   apply(manifest, driver, { cmd: 'note', id: 'A1', text: 'And document it.' })
 
-  assert.equal(entry.pendingNote, 'Keep the old flag.\n\nAnd document it.')
-  assert.equal(entry.fixNote, '<findings>')
+  assert.equal(entry.notes.queued, 'Keep the old flag.\n\nAnd document it.')
+  assert.equal(entry.fix?.note, '<findings>')
   assert.equal(entry.attempts.fix, 3)
 })
 
@@ -864,8 +867,8 @@ test('note on a PR with no brief and no GitHub PR answers the brief writer', () 
 
   assert.deepEqual(place(entry), ['brief', 'waiting', 'slot'])
   assert.equal(entry.attempts.brief, 1)
-  assert.deepEqual(entry.briefAnswers, [{ question: null, answer: 'Write it from the second plan.' }])
-  assert.equal(entry.fixReason, undefined)
+  assert.deepEqual(entry.brief.answers, [{ question: null, answer: 'Write it from the second plan.' }])
+  assert.equal(entry.fix?.text, undefined)
 
   const withBrief = manifest.all.find((pr) => pr.id === 'A3')
   mkdirSync(dirname(withBrief.brief), { recursive: true })
@@ -891,7 +894,7 @@ test('answers to brief questions give the attempt back and keep every round unti
   assert.deepEqual(apply(manifest, driver, { cmd: 'note', id: 'A1', text: 'A1 answer' }), [{ id: 'A1', kind: 'brief-answered' }])
   assert.deepEqual(place(entry), ['brief', 'waiting', 'slot'])
   assert.equal(entry.attempts.brief, 0)
-  assert.equal(entry.pendingNote, null)
+  assert.equal(entry.notes.queued, null)
 
   toBlocked(entry, { kind: 'brief-questions', question: 'Q2', evidence: '', run: null }, { at: at(90) })
   entry.attempts.brief = 2
@@ -899,7 +902,7 @@ test('answers to brief questions give the attempt back and keep every round unti
 
   assert.equal(entry.attempts.brief, 1)
   assert.ok(entry.attempts.brief < manifest.policy.attempts.brief)
-  assert.deepEqual(entry.briefAnswers, [
+  assert.deepEqual(entry.brief.answers, [
     { question: 'Q1', answer: 'A1 answer' },
     { question: 'Q2', answer: 'A2 answer' },
   ])
@@ -917,7 +920,7 @@ test('answers to brief questions give the attempt back and keep every round unti
     ['brief-written'],
   )
 
-  assert.deepEqual(entry.briefAnswers, [])
+  assert.deepEqual(entry.brief.answers, [])
 })
 
 const NOTE_COMMAND = { cmd: 'note', id: 'A1', text: NOTE }
@@ -938,10 +941,10 @@ function noted(entry, { brief = false, running = null } = {}) {
 
 function assertQueued({ entry, effect, events }, [stage, status, code]) {
   assert.deepEqual(events, [{ id: 'A1', kind: 'note-queued', stage, status, code }])
-  assert.equal(entry.pendingNote, NOTE)
+  assert.equal(entry.notes.queued, NOTE)
   assert.equal(effect.queued, true)
   assert.deepEqual(
-    entry.noteHistory.map((record) => record.text),
+    entry.notes.records.map((record) => record.text),
     [NOTE],
   )
 }
@@ -949,7 +952,7 @@ function assertQueued({ entry, effect, events }, [stage, status, code]) {
 function assertNoteFix({ entry, effect, events }, reason) {
   assert.deepEqual(events, [{ id: 'A1', kind: 'needs-fix', reason }])
   assert.deepEqual(place(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fix.note, entry.fixNote], ['maintainer-note', NOTE, NOTE])
+  assert.deepEqual([entry.fix.reason, entry.fix.note, entry.fix?.note], ['maintainer-note', NOTE, NOTE])
   assert.equal(effect.queued, false)
 }
 
@@ -957,7 +960,7 @@ test('note: merged', () => {
   const { events, entry } = noted({ state: 'merged', pr: 7 })
 
   assert.deepEqual(events, [{ id: 'A1', kind: 'command-rejected', command: 'note', reason: 'already merged' }])
-  assert.deepEqual(entry.noteHistory, [])
+  assert.deepEqual(entry.notes.records, [])
 })
 
 test('note: brief · needs-you: brief-questions', () => {
@@ -967,12 +970,12 @@ test('note: brief · needs-you: brief-questions', () => {
 
   assert.deepEqual(events, [{ id: 'A1', kind: 'brief-answered' }])
   assert.deepEqual(place(entry), ['brief', 'waiting', 'slot'])
-  assert.deepEqual(entry.briefAnswers, [{ question, answer: NOTE }])
+  assert.deepEqual(entry.brief.answers, [{ question, answer: NOTE }])
   assert.equal(entry.attempts.brief, 0)
-  assert.equal(entry.pendingNote, null)
+  assert.equal(entry.notes.queued, null)
   assert.deepEqual(
-    entry.noteHistory.map(({ at: _, ...record }) => record),
-    [{ by: 'maintainer', kind: 'brief-questions', question, text: NOTE, run: null }],
+    entry.notes.records.map(({ at: _, ...record }) => record),
+    [{ by: 'maintainer', channel: 'inbox', text: NOTE, answers: { kind: 'brief-questions', question }, run: null }],
   )
 })
 
@@ -982,7 +985,7 @@ test('note: any needs-you: closed', () => {
 
     assertQueued(result, [fixture.stage, 'needs-you', 'closed'])
     assert.deepEqual(result.entry.status, result.before.status)
-    assert.deepEqual(result.entry.verified, fixture.verified ?? null)
+    assert.deepEqual(result.entry.verification ?? null, fixture.verification ?? null)
   }
 })
 
@@ -991,8 +994,8 @@ test('note: on a block of the gate or for code scanning, the record names what t
     onMerge('needs-you', 'gate-blocked', { status: { gate: 'draft', reasons: ['the PR is a draft', 'a label is missing'] } }),
   )
 
-  const scanning = noted(staged('pre-verify', 'needs-you', 'code-scanning-alerts', { pr: 11, claimedSha: SHA }))
-  const records = (result) => result.entry.noteHistory.map(({ kind, question }) => [kind, question])
+  const scanning = noted(staged('pre-verify', 'needs-you', 'code-scanning-alerts', { pr: 11, claim: CLAIM }))
+  const records = (result) => result.entry.notes.records.map(({ answers }) => [answers?.kind, answers?.question])
 
   assert.deepEqual(records(gate), [['gate', 'the PR is a draft; a label is missing']])
   assert.deepEqual(records(scanning), [['code-scanning', codeScanningQuestion(11)]])
@@ -1005,16 +1008,16 @@ test('note: on needs-you: closed, the record answers the status the close replac
   const cases = [
     [decision, { kind: 'needs-decision', question: decision.question.text }],
     [dispute, { kind: DISPUTE, question: dispute.text }],
-    [sampleStatus('needs-you', 'errors'), { kind: null, question: null }],
-    [null, { kind: null, question: null }],
+    [sampleStatus('needs-you', 'errors'), null],
+    [null, null],
   ]
 
   for (const [closedFrom, answered] of cases) {
-    const { entry } = noted(staged('implement', 'needs-you', 'closed', { pr: 11, closedFrom }))
+    const { entry } = noted(staged('implement', 'needs-you', 'closed', { pr: 11, status: { from: closedFrom } }))
 
     assert.deepEqual(
-      entry.noteHistory.map(({ at: _, ...record }) => record),
-      [{ by: 'maintainer', ...answered, text: NOTE, run: null }],
+      entry.notes.records.map(({ at: _, ...record }) => record),
+      [{ by: 'maintainer', channel: 'inbox', text: NOTE, answers: answered, run: null }],
       closedFrom?.code ?? 'waiting',
     )
   }
@@ -1040,9 +1043,11 @@ function noteContext(manifest, driver) {
 
 test('applyNote: a review comment on GitHub asks for the maintainer review where a note answers or asks', () => {
   const cases = [
-    staged('implement', 'needs-you', 'decision', { pr: 11, sessionId: 'session-1' }),
-    staged('pre-verify', 'waiting', 'ci', { pr: 11, claimedSha: SHA }),
-    onMerge('needs-you', 'approve', { approved: { sha: SHA, patchId: 'patch-a1', at: at(81), channel: 'inbox' } }),
+    staged('implement', 'needs-you', 'decision', { pr: 11, session: SESSION }),
+    staged('pre-verify', 'waiting', 'ci', { pr: 11, claim: CLAIM }),
+    onMerge('needs-you', 'approve', {
+      approval: { sha: SHA, at: at(81), patchId: 'patch-a1', channel: 'inbox', by: null, review: null, reviewError: null },
+    }),
   ]
 
   for (const fixture of cases) {
@@ -1054,15 +1059,15 @@ test('applyNote: a review comment on GitHub asks for the maintainer review where
 
     assert.deepEqual(events, [{ id: 'A1', kind: 'needs-fix', reason: 'maintainer review' }], fixture.status.code)
     assert.deepEqual(place(entry), ['implement', 'waiting', 'slot'], fixture.status.code)
-    assert.deepEqual([entry.fix.reason, entry.fixReason, entry.fixNote], ['maintainer-review', 'maintainer review', NOTE])
-    assert.deepEqual([entry.verified, entry.approved], [null, null], fixture.status.code)
-    assert.equal(entry.noteHistory.length, 1, fixture.status.code)
+    assert.deepEqual([entry.fix.reason, entry.fix?.text, entry.fix?.note], ['maintainer-review', 'maintainer review', NOTE])
+    assert.deepEqual([entry.verification ?? null, entry.approval], [null, null], fixture.status.code)
+    assert.equal(entry.notes.records.length, 1, fixture.status.code)
   }
 })
 
 test('applyNote: a fix owed keeps its reason, a dispute gets the findings, and record: false adds no record', () => {
-  const owed = { pr: 11, fix: FINDINGS_FIX, fixReason: 'verifier findings', fixNote: '<findings>' }
-  const disputed = { pr: 11, claimedSha: SHA, fixReason: 'verifier findings', fixNote: '<findings>' }
+  const owed = { pr: 11, fix: FINDINGS_FIX }
+  const disputed = { pr: 11, claim: CLAIM, status: { note: '<findings>' } }
   const queued = { id: 'A1', kind: 'note-queued', stage: 'implement', status: 'waiting', code: 'slot' }
   const cases = [
     [staged('implement', 'waiting', 'slot', owed), 'verifier-findings', [queued]],
@@ -1081,18 +1086,18 @@ test('applyNote: a fix owed keeps its reason, a dispute gets the findings, and r
     applyNote(context, 'A1', NOTE, 'maintainer', { channel: 'github', record: false })
 
     assert.deepEqual(events, expected, fixture.status.code)
-    assert.deepEqual([entry.fix.reason, entry.fix.note, entry.pendingNote], [reason, '<findings>', NOTE], fixture.status.code)
-    assert.deepEqual(entry.noteHistory, [], fixture.status.code)
+    assert.deepEqual([entry.fix.reason, entry.fix.note, entry.notes.queued], [reason, '<findings>', NOTE], fixture.status.code)
+    assert.deepEqual(entry.notes.records, [], fixture.status.code)
   }
 })
 
 test("note: any stage while atWork is 'agent' (a brief, implement, fix or verify run, or the pre-verify commands)", () => {
   const cases = [
     [staged('brief', 'running', 'brief-write'), 'brief'],
-    [staged('implement', 'running', 'implement', { sessionId: 'session-1' }), 'implement'],
+    [staged('implement', 'running', 'implement', { session: SESSION }), 'implement'],
     [staged('implement', 'running', 'fix', { pr: 11, fix: FINDINGS_FIX }), 'fix'],
-    [staged('pre-verify', 'running', 'commands', { pr: 11, claimedSha: SHA }), 'gate'],
-    [staged('verify', 'running', 'verify', { pr: 11, claimedSha: SHA }), 'verify'],
+    [staged('pre-verify', 'running', 'commands', { pr: 11, claim: CLAIM }), 'gate'],
+    [staged('verify', 'running', 'verify', { pr: 11, claim: CLAIM }), 'verify'],
   ]
 
   for (const [fixture, role] of cases) {
@@ -1121,7 +1126,7 @@ test('note: brief · needs-you: attempts-exhausted or errors', () => {
 
     assert.deepEqual(events, [{ id: 'A1', kind: 'brief-answered' }], code)
     assert.deepEqual(place(entry), ['brief', 'waiting', 'slot'])
-    assert.deepEqual(entry.briefAnswers, [{ question: null, answer: NOTE }])
+    assert.deepEqual(entry.brief.answers, [{ question: null, answer: NOTE }])
     assert.equal(entry.attempts.brief, 1)
   }
 })
@@ -1135,18 +1140,18 @@ test('note: implement · waiting, never ran (no fix owed)', () => {
 })
 
 test('note: implement · waiting, a fix owed', () => {
-  const owed = { pr: 11, fix: FINDINGS_FIX, fixReason: 'verifier findings', fixNote: '<findings>', attempts: SPENT }
+  const owed = { pr: 11, fix: FINDINGS_FIX, attempts: SPENT }
   const result = noted(staged('implement', 'waiting', 'slot', owed))
 
   assertQueued(result, ['implement', 'waiting', 'slot'])
   assert.deepEqual(result.entry.fix, FINDINGS_FIX)
-  assert.deepEqual([result.entry.fixReason, result.entry.fixNote], ['verifier findings', '<findings>'])
+  assert.deepEqual([result.entry.fix?.text, result.entry.fix?.note], ['verifier findings', '<findings>'])
   assert.equal(result.entry.attempts.fix, 3)
 })
 
 test('note: implement · needs-you: decision or obstacle', () => {
   for (const code of ['decision', 'obstacle']) {
-    const result = noted(staged('implement', 'needs-you', code, { pr: 11, sessionId: 'session-1', attempts: SPENT }))
+    const result = noted(staged('implement', 'needs-you', code, { pr: 11, session: SESSION, attempts: SPENT }))
 
     assertNoteFix(result, 'answer from the maintainer')
     assert.equal(result.entry.attempts.fix, 3)
@@ -1154,7 +1159,7 @@ test('note: implement · needs-you: decision or obstacle', () => {
 })
 
 test('note: implement · needs-you: attempts-exhausted or errors', () => {
-  const owed = { pr: 11, fix: FINDINGS_FIX, fixReason: 'verifier findings', fixNote: '<findings>', attempts: SPENT }
+  const owed = { pr: 11, fix: FINDINGS_FIX, attempts: SPENT }
   const exhausted = noted(staged('implement', 'needs-you', 'attempts-exhausted', { ...owed, status: { role: 'fix', limit: 4 } }))
 
   assertQueued(exhausted, ['implement', 'waiting', 'slot'])
@@ -1162,7 +1167,7 @@ test('note: implement · needs-you: attempts-exhausted or errors', () => {
   assert.deepEqual(exhausted.entry.fix, FINDINGS_FIX)
   assert.equal(exhausted.entry.attempts.fix, 3)
 
-  const errors = noted(staged('implement', 'needs-you', 'errors', { sessionId: 'session-1', attempts: SPENT }))
+  const errors = noted(staged('implement', 'needs-you', 'errors', { session: SESSION, attempts: SPENT }))
 
   assertNoteFix(errors, 'answer from the maintainer')
 
@@ -1178,7 +1183,7 @@ test('note: implement · needs-you: attempts-exhausted or errors', () => {
 })
 
 test('note: on exhausted fix attempts, the next fix run reads the findings and the note', async () => {
-  const owed = { sessionId: 'session-1', fix: FINDINGS_FIX, fixReason: 'verifier findings', fixNote: '<findings>', attempts: SPENT }
+  const owed = { session: SESSION, fix: FINDINGS_FIX, attempts: SPENT }
   const setup = modelDriver({ A1: staged('implement', 'needs-you', 'attempts-exhausted', { ...owed, status: { role: 'fix', limit: 4 } }) })
 
   apply(setup.manifest, setup.driver, NOTE_COMMAND)
@@ -1195,7 +1200,7 @@ test('note: on exhausted fix attempts, the next fix run reads the findings and t
 })
 
 test('note: pre-verify, any status', () => {
-  const claimed = { pr: 11, claimedSha: SHA, attempts: SPENT }
+  const claimed = { pr: 11, claim: CLAIM, attempts: SPENT }
 
   assertNoteFix(noted(staged('pre-verify', 'waiting', 'ci', claimed)), 'request from the maintainer')
   assertNoteFix(noted(staged('pre-verify', 'needs-you', 'errors', claimed)), 'answer from the maintainer')
@@ -1206,9 +1211,8 @@ test('note: verify · needs-you: dispute', () => {
   const lastError = 'the verifier still finds F2 open, which the implementer disputed'
   const disputed = {
     pr: 11,
-    claimedSha: SHA,
-    fixReason: 'verifier findings',
-    fixNote: '<findings>',
+    claim: CLAIM,
+    status: { note: '<findings>' },
     lastError,
     attempts: SPENT,
   }
@@ -1221,17 +1225,17 @@ test('note: verify · needs-you: dispute', () => {
   ])
 
   assert.deepEqual(place(entry), ['implement', 'waiting', 'slot'])
-  assert.deepEqual([entry.fix.reason, entry.fix.note, entry.pendingNote], ['verifier-findings', '<findings>', NOTE])
+  assert.deepEqual([entry.fix.reason, entry.fix.note, entry.notes.queued], ['verifier-findings', '<findings>', NOTE])
   assert.equal(effect.queued, true)
   assert.equal(entry.attempts.fix, 3)
   assert.deepEqual(
-    entry.noteHistory.map(({ at: _, ...record }) => record),
-    [{ by: 'maintainer', kind: DISPUTE, question: lastError, text: NOTE, run: null }],
+    entry.notes.records.map(({ at: _, ...record }) => record),
+    [{ by: 'maintainer', channel: 'inbox', text: NOTE, answers: { kind: DISPUTE, question: lastError }, run: null }],
   )
 })
 
 test('note: verify · needs-you: attempts-exhausted or errors, or verify · waiting', () => {
-  const claimed = { pr: 11, claimedSha: SHA, attempts: SPENT }
+  const claimed = { pr: 11, claim: CLAIM, attempts: SPENT }
   const exhausted = noted(staged('verify', 'needs-you', 'attempts-exhausted', { ...claimed, status: { role: 'verify', limit: 3 } }))
 
   assertNoteFix(exhausted, 'answer from the maintainer')
@@ -1242,24 +1246,24 @@ test('note: verify · needs-you: attempts-exhausted or errors, or verify · wait
 })
 
 test('note: merge, any status', () => {
-  const approved = { sha: SHA, patchId: 'patch-a1', at: at(81), channel: 'inbox' }
+  const approved = { sha: SHA, at: at(81), patchId: 'patch-a1', channel: 'inbox', by: null, review: null, reviewError: null }
 
   for (const [kind, code] of [
     ['needs-you', 'approve'],
     ['waiting', 'gate-pending'],
     ['needs-you', 'gate-blocked'],
   ]) {
-    const result = noted(onMerge(kind, code, { approved }))
+    const result = noted(onMerge(kind, code, { approval: approved }))
 
     assertNoteFix(result, code === 'gate-blocked' ? 'answer from the maintainer' : 'request from the maintainer')
-    assert.deepEqual([result.entry.verified, result.entry.approved], [null, null], code)
+    assert.deepEqual([result.entry.verification ?? null, result.entry.approval], [null, null], code)
     assert.deepEqual(result.effect.drops, ['verification', 'approval'], code)
   }
 })
 
 test('note: a note never shortens a backoff', () => {
   const later = new Date(Date.now() + 3_600_000).toISOString()
-  const { entry } = noted(staged('implement', 'needs-you', 'decision', { pr: 11, retryAfter: later, failStreak: 2 }))
+  const { entry } = noted(staged('implement', 'needs-you', 'decision', { pr: 11, backoff: { failures: 2, until: later } }))
 
   assert.deepEqual(place(entry), ['implement', 'waiting', 'backoff'])
   assert.equal(entry.status.until, later)
@@ -1304,7 +1308,7 @@ test('approve is refused under manual and auto, and accepted under human', () =>
     manifest.policy.merge = merge
 
     assert.deepEqual(apply(manifest, driver, { cmd: 'approve', id: 'A1', sha, patchId }), [{ id: 'A1', kind: 'approval-rejected', reason }])
-    assert.equal(driver.ledger.prs.A1.approved, null)
+    assert.equal(driver.ledger.prs.A1.approval, null)
     assert.equal(notices.length, 1, merge)
     assert.ok(notices[0].startsWith('A1: approval rejected: '), notices[0])
   }
@@ -1316,7 +1320,7 @@ test('approve is refused under manual and auto, and accepted under human', () =>
     { id: 'A1', kind: 'approved', sha: sha.slice(0, 7), channel: 'inbox' },
   ])
 
-  assert.equal(driver.ledger.prs.A1.approved.channel, 'inbox')
+  assert.equal(driver.ledger.prs.A1.approval.channel, 'inbox')
   assert.deepEqual(notices, ['A1: approved PR #11; merging in 120s unless you hold it (rollout hold A1)'])
 })
 
@@ -1335,7 +1339,7 @@ test('an inbox approve without a valid at is rejected, and one posted before the
     { id: 'A1', kind: 'approval-rejected', reason: 'it was posted before the verification finished' },
   ])
 
-  assert.equal(driver.ledger.prs.A1.approved, null)
+  assert.equal(driver.ledger.prs.A1.approval, null)
   assert.deepEqual(apply(manifest, driver, approve), [{ id: 'A1', kind: 'approved', sha: sha.slice(0, 7), channel: 'inbox' }])
 })
 
@@ -1358,7 +1362,7 @@ function approvedWith(entry, { command = APPROVE, running = null, rolloutHold = 
 function assertApprovalRejected({ events, notices, entry }, reason) {
   assert.deepEqual(events, [{ id: 'A1', kind: 'approval-rejected', reason }])
   assert.deepEqual(notices, [`A1: approval rejected: ${reason}`])
-  assert.equal(entry.approved, null)
+  assert.equal(entry.approval, null)
 }
 
 test('approve: approveRefusal(manifest, entry) is not null (merge: manual or auto, or the GitHub channel)', () => {
@@ -1381,7 +1385,7 @@ test('approve: approveRefusal(manifest, entry) is not null (merge: manual or aut
 test('approve: Not on merge, no verification, or a status that is neither waiting nor needs-you: approve', () => {
   const cases = [
     [staged('implement', 'waiting', 'slot', { pr: 11 }), 'implement · waiting: slot'],
-    [staged('pre-verify', 'waiting', 'ci', { pr: 11, claimedSha: SHA, verified: VERIFIED }), 'pre-verify · waiting: ci'],
+    [staged('pre-verify', 'waiting', 'ci', { pr: 11, claim: CLAIM }), 'pre-verify · waiting: ci'],
     [onMerge('needs-you', 'review'), 'merge · needs-you: review'],
     [onMerge('needs-you', 'errors'), 'merge · needs-you: errors'],
     [onMerge('running', 'merge'), 'merge · running: merge'],
@@ -1410,19 +1414,19 @@ test('approve: Posted before the verification finished', () => {
   assertApprovalRejected(early, 'it was posted before the verification finished')
 })
 
-test('approve: Already approved: entry.approved names the verified patch and its channel is not github', () => {
-  const approved = { sha: SHA, patchId: 'patch-a1', at: at(81), channel: 'inbox' }
-  const { events, entry, notices } = approvedWith(onMerge('waiting', 'merge-delay', { approved }))
+test('approve: Already approved: entry.approval names the verified patch and its channel is not github', () => {
+  const approved = { sha: SHA, at: at(81), patchId: 'patch-a1', channel: 'inbox', by: null, review: null, reviewError: null }
+  const { events, entry, notices } = approvedWith(onMerge('waiting', 'merge-delay', { approval: approved }))
   const reason = 'already approved at 2026-09-01 11:21 UTC. The merge delay counts from then'
 
   assert.deepEqual(events, [{ id: 'A1', kind: 'approval-rejected', reason }])
   assert.deepEqual(notices, [`A1: approval rejected: ${reason}`])
-  assert.deepEqual(entry.approved, approved)
+  assert.deepEqual(entry.approval, approved)
 
   // An approval on GitHub does not count as one through the inbox.
-  const github = approvedWith(onMerge('waiting', 'gate-pending', { approved: { ...approved, channel: 'github', by: 'maint' } }))
+  const github = approvedWith(onMerge('waiting', 'gate-pending', { approval: { ...approved, channel: 'github', by: 'maint' } }))
 
-  assert.equal(github.entry.approved.channel, 'inbox')
+  assert.equal(github.entry.approval.channel, 'inbox')
 })
 
 test('approve: Under a hold of the PR or the rollout', () => {
@@ -1435,7 +1439,7 @@ test('approve: Under a hold of the PR or the rollout', () => {
 
   assert.deepEqual(place(own.entry), ['merge', 'waiting', 'held'])
   assert.equal(own.entry.status.scope, 'pr')
-  assert.equal(own.entry.approved.channel, 'inbox')
+  assert.equal(own.entry.approval.channel, 'inbox')
 
   const rollout = approvedWith(onMerge('needs-you', 'approve'), { rolloutHold: HOLD })
 
@@ -1445,16 +1449,16 @@ test('approve: Under a hold of the PR or the rollout', () => {
 
 test('approve: On merge, names the verified head and patch, posted after the verification', () => {
   const { events, entry, notices, effect } = approvedWith(onMerge('needs-you', 'approve'))
-  const until = new Date(Date.parse(entry.approved.at) + 120_000).toISOString()
+  const until = new Date(Date.parse(entry.approval.at) + 120_000).toISOString()
 
   assert.deepEqual(events, [{ id: 'A1', kind: 'approved', sha: SHA.slice(0, 7), channel: 'inbox' }])
   assert.deepEqual(notices, ['A1: approved PR #11; merging in 120s unless you hold it (rollout hold A1)'])
   assert.deepEqual(
-    { ...entry.approved, at: null },
+    { ...entry.approval, at: null },
     { sha: SHA, patchId: 'patch-a1', at: null, channel: 'inbox', by: null, review: null, reviewError: null },
   )
 
-  assert.deepEqual(entry.status, { kind: 'waiting', code: 'merge-delay', until, since: entry.approved.at })
+  assert.deepEqual(entry.status, { kind: 'waiting', code: 'merge-delay', until, since: entry.approval.at })
   assert.deepEqual([effect.stage, effect.status.code], ['merge', 'merge-delay'])
 })
 
@@ -1462,7 +1466,7 @@ test('approve: records the login GitHub gave the driver, or null before it gave 
   const reviewOf = (approved) => [approved.by, approved.review, approved.reviewError]
   const unknown = approvedWith(onMerge('needs-you', 'approve'))
 
-  assert.deepEqual(reviewOf(unknown.entry.approved), [null, null, null])
+  assert.deepEqual(reviewOf(unknown.entry.approval), [null, null, null])
 
   const { manifest, driver } = driverFor(
     { A1: onMerge('needs-you', 'approve') },
@@ -1474,7 +1478,7 @@ test('approve: records the login GitHub gave the driver, or null before it gave 
   const { events, entry } = applied(manifest, driver, APPROVE)
 
   assert.deepEqual(events, [{ id: 'A1', kind: 'approved', sha: SHA.slice(0, 7), channel: 'inbox' }])
-  assert.deepEqual(reviewOf(entry.approved), ['demo-maintainer', null, null])
+  assert.deepEqual(reviewOf(entry.approval), ['demo-maintainer', null, null])
 })
 
 test('approve: a second approve is refused, and neither the approval time nor the end of the merge delay moves', () => {
@@ -1483,7 +1487,7 @@ test('approve: a second approve is refused, and neither the approval time nor th
 
   apply(manifest, driver, APPROVE)
 
-  const first = structuredClone(entry.approved)
+  const first = structuredClone(entry.approval)
   const until = entry.status.until
   const { events } = applied(manifest, driver, APPROVE)
 
@@ -1495,7 +1499,7 @@ test('approve: a second approve is refused, and neither the approval time nor th
     },
   ])
 
-  assert.deepEqual(entry.approved, first)
+  assert.deepEqual(entry.approval, first)
   assert.equal(entry.status.until, until)
 })
 
@@ -1564,15 +1568,19 @@ test('a GitHub approval is noticed once, and the merge delay counts from when th
   entry.hold = { at: minutesAgo(1), by: 'maintainer', reason: null }
 
   const held = await pass()
-  assert.equal(entry.approved, null)
+  assert.equal(entry.approval, null)
   assert.deepEqual(held.sent, [])
   assert.ok(!held.kinds.includes('approved'), held.kinds)
 
   entry.hold = null
 
   const first = await pass()
-  assert.deepEqual({ ...entry.approved, at: null }, { patchId, sha, at: null, by: 'maint', channel: 'github' })
-  assert.ok(Date.now() - Date.parse(entry.approved.at) < 60_000, entry.approved.at)
+  assert.deepEqual(
+    { ...entry.approval, at: null },
+    { sha, at: null, patchId, channel: 'github', by: 'maint', review: null, reviewError: null },
+  )
+
+  assert.ok(Date.now() - Date.parse(entry.approval.at) < 60_000, entry.approval.at)
   assert.deepEqual(first.sent, ['A1: PR #11 approved on GitHub by maint; merging in 120s unless you hold it (rollout hold A1)'])
   assert.ok(!first.kinds.includes('would-merge'), first.kinds)
 
@@ -1580,18 +1588,18 @@ test('a GitHub approval is noticed once, and the merge delay counts from when th
   assert.deepEqual(second.sent, [])
   assert.ok(!second.kinds.includes('would-merge'), second.kinds)
 
-  entry.approved.at = new Date(Date.parse(entry.approved.at) - 121_000).toISOString()
+  entry.approval.at = new Date(Date.parse(entry.approval.at) - 121_000).toISOString()
 
   assert.ok((await pass()).kinds.includes('would-merge'))
 
   reviews.push({ user: 'maint', state: 'CHANGES_REQUESTED', commit: sha, at: minutesAgo(30) })
 
   await pass()
-  assert.equal(entry.approved, null)
+  assert.equal(entry.approval, null)
 
   reviews.push({ user: 'maint', state: 'APPROVED', commit: sha, at: minutesAgo(10) })
 
   const again = await pass()
-  assert.equal(entry.approved.channel, 'github')
+  assert.equal(entry.approval.channel, 'github')
   assert.deepEqual(again.sent, ['A1: PR #11 approved on GitHub by maint; merging in 120s unless you hold it (rollout hold A1)'])
 })

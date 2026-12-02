@@ -43,7 +43,8 @@ const VERIFYING = {
   state: 'verifying',
   pr: 11,
   claimedSha: SHA,
-  claimPatchId: 'patch-a1',
+  patchSinceId: 'patch-a1',
+  patchSince: at(70),
   attempts: { implement: 1, fix: 0, verify: 1, brief: 0 },
 }
 
@@ -265,7 +266,7 @@ pairTest('brief', 'waiting', 'backoff', async () => {
 
   driver.onBriefDone(pr, FAILED)
 
-  assert.deepEqual([entry.status.until, entry.status.failures], [entry.retryAfter, 1])
+  assert.deepEqual([entry.status.until, entry.status.failures], [entry.backoff.until, 1])
 
   return entry
 })
@@ -781,7 +782,7 @@ pairTest('merge', 'needs-you', 'code-scanning-alerts', async () => {
   await setup.driver.mergeCandidate(setup.pr)
 
   assert.equal(setup.entry.status.alerts.length, 1)
-  assert.deepEqual(setup.entry.verified, VERIFIED.verified)
+  assert.deepEqual(setup.entry.verification, { ...VERIFIED.verified, run: null })
 
   return setup.entry
 })
@@ -812,7 +813,7 @@ test('a PASS waits for the gate from the time of the verification, and the next 
   mkdirSync(worktreePath(manifest, pr), { recursive: true })
   await driver.onDone(pr, 'verify', agentResult({ output: pass }), { sha: SHA, run: 'A1-02-verify' })
 
-  assert.deepEqual(entry.status, { kind: 'waiting', code: 'gate-pending', since: entry.verified.at })
+  assert.deepEqual(entry.status, { kind: 'waiting', code: 'gate-pending', since: entry.verification.at })
 
   gate.pr = { mergeable: 'UNKNOWN' }
   await driver.mergeCandidate(pr)

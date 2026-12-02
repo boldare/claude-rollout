@@ -56,16 +56,15 @@ export const FIX_REASONS = [
 ] as const
 export type FixReason = (typeof FIX_REASONS)[number]
 
-// Version 3 stores a fix without `text` and `firstRun`. Both stay optional until the ledger takes this shape.
 export interface Fix {
   reason: FixReason
   // The reason in words, as the events and the fix prompt give it. Empty for a no-report fix.
-  text?: string
+  text: string
   note: string
   since: IsoTime
   // The cut-off run was the first implement run, so with no session the next run is implement again.
   // True only with the reason no-report.
-  firstRun?: boolean
+  firstRun: boolean
 }
 
 // One brake, in two scopes: on a PR and on the rollout. The driver holds the
@@ -110,14 +109,13 @@ export type GateBlockCode = (typeof GATE_BLOCK_CODES)[number]
 
 // Every status code with the data its sentence needs. A code is added here
 // and nowhere else: the stage unions, the sentences and the tests follow.
-// An optional member holds a fact the stored ledger still keeps outside the status. Nothing writes it yet.
 export interface RunningDetails {
   'brief-write': { code: 'brief-write' }
   'brief-review': { code: 'brief-review' }
   implement: { code: 'implement' }
   fix: { code: 'fix'; reason: FixReason }
   // `asked` is the question the delegate works on.
-  delegate: { code: 'delegate'; question: QuestionKind; asked?: Question | null }
+  delegate: { code: 'delegate'; question: QuestionKind; asked: Question | null }
   commands: { code: 'commands'; sha: string }
   verify: { code: 'verify'; sha: string }
   merge: { code: 'merge'; sha: string }
@@ -149,11 +147,11 @@ export interface NeedsYouDetails {
   decision: { code: 'decision'; question: Question }
   obstacle: { code: 'obstacle'; question: Question }
   // `run` is the run that escalated. `note` is the fix note that waits for the ruling.
-  dispute: { code: 'dispute'; findings: string[]; text: string; run?: string | null; note?: string }
-  'attempts-exhausted': { code: 'attempts-exhausted'; role: BudgetRole; limit: number; run?: string | null }
-  errors: { code: 'errors'; error: string; count: number; run?: string | null }
+  dispute: { code: 'dispute'; findings: string[]; text: string; run: string | null; note: string }
+  'attempts-exhausted': { code: 'attempts-exhausted'; role: BudgetRole; limit: number; run: string | null }
+  errors: { code: 'errors'; error: string; count: number; run: string | null }
   // `from` is the needs-you status the close replaced, which the reopen brings back.
-  closed: { code: 'closed'; from?: Status | null }
+  closed: { code: 'closed'; from: Status | null }
   'code-scanning-alerts': { code: 'code-scanning-alerts'; alerts: string[] }
   approve: { code: 'approve' }
   review: { code: 'review'; stale: boolean }
@@ -320,9 +318,10 @@ export interface Approval extends CommitStamp {
   reviewError: string | null
 }
 
+// A merge that an older driver recorded with only its commit has that commit, and null for every other member.
 export interface Merged {
-  by: Subset<Actor, 'driver' | 'github'>
-  at: IsoTime
+  by: Subset<Actor, 'driver' | 'github'> | null
+  at: IsoTime | null
   // Null when GitHub did not give the merge commit back.
   sha: string | null
   // Where the PR was when it merged, so a merge before verification stays visible. This and `verified`
@@ -517,7 +516,7 @@ export interface TraceApproval {
 export interface TraceMerged {
   sha: string | null
   at: IsoTime
-  by: Merged['by']
+  by: NonNullable<Merged['by']>
 }
 
 // A fact the trace leaves out, once per field. A reader matches on the field.
@@ -677,10 +676,16 @@ export interface Notified {
   wouldMerge: string | null
 }
 
-// What the brief's agents left for the later stages. Both lists are empty for a brief written by hand.
+// What belongs to the brief, on every entry. `scope` and `heads` are empty for a brief written by hand.
 export interface Brief {
   scope: string[]
   heads: Head[]
+  // The dependencies that changed after the brief saw them, as the implement launch found them.
+  drift: { id: string; sha: string }[]
+  // The maintainer's answers to the brief's questions. Only `briefWritten` empties them.
+  answers: { question: string | null; answer: string }[]
+  // The heads a preview merge of the dependencies conflicted on. Only `briefWritten` clears it.
+  previewConflict: string | null
 }
 
 // The driver's own labels on the PR, as GitHub last showed them.
@@ -776,12 +781,10 @@ export interface EntryBase<At extends Stage = Stage> {
   claim: Claim | null
 }
 
+// The brief stage owns nothing. No move to brief changes `pr`.
 export interface BriefEntry extends EntryBase<'brief'> {
   status: BriefStatus
-  pr: null
-  answers: { question: string | null; answer: string }[]
-  // The heads a preview merge of the dependencies conflicted on.
-  previewConflict: string | null
+  pr: number | null
 }
 
 export interface ImplementEntry extends EntryBase<'implement'> {
@@ -793,7 +796,8 @@ export interface ImplementEntry extends EntryBase<'implement'> {
 
 export interface PreVerifyEntry extends EntryBase<'pre-verify'> {
   status: PreVerifyStatus
-  pr: number
+  // A first READY report parks here before the claim check sets the number.
+  pr: number | null
 }
 
 export interface VerifyEntry extends EntryBase<'verify'> {
@@ -813,12 +817,11 @@ export interface MergedEntry extends EntryBase<'merged'> {
   pr: number | null
   // The verification the PR merged with.
   verification: Verification | null
-  // Null on a dependency outside the run, and on an older merge with no merge event.
+  // Null on a dependency outside the run, which merges with no record and no commit.
   merged: Merged | null
 }
 
-// Entry and Ledger are the shape the stored ledger moves to. Version 3 takes
-// only an entry's stage and status from it, so the comments on its members describe that later shape.
+// Entry and Ledger are what version 4 stores.
 export type Entry = BriefEntry | ImplementEntry | PreVerifyEntry | VerifyEntry | MergeEntry | MergedEntry
 
 export type EntryAt<At extends Stage> = Extract<Entry, { stage: At }>

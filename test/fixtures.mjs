@@ -7,9 +7,10 @@ import { join } from 'node:path'
 import { crc32, deflateRawSync } from 'node:zlib'
 import { parse, stringify } from 'yaml'
 import { freshPr } from '../lib/ledger.mjs'
-import { fromVersionTwo, versionTwoPr } from '../lib/migrations.ts'
+import { fromVersionThree, fromVersionTwo, versionTwoPr } from '../lib/migrations.ts'
 import { matchKey } from '../lib/review.ts'
 import { runRecords } from '../lib/runs.mjs'
+import { ENTRY_MEMBERS } from './strict-entry.mjs'
 
 // A synthetic rollout directory, in a fresh temp dir unless `dir` names one.
 // Every part can be overridden, and null leaves the file out.
@@ -36,7 +37,7 @@ export const STATUS_SAMPLES = {
   'brief-review': { run: 'A1-01-brief-review' },
   implement: { run: 'A1-02-implement' },
   fix: { reason: 'ci-red', run: 'A1-03-fix' },
-  delegate: { question: 'needs-decision', run: 'A1-04-delegate' },
+  delegate: { question: 'needs-decision', asked: null, run: 'A1-04-delegate' },
   commands: { sha: SHA },
   verify: { sha: SHA, run: 'A1-05-verify' },
   merge: { sha: SHA },
@@ -66,10 +67,10 @@ export const STATUS_SAMPLES = {
   'brief-questions': { question: { ...QUESTION, kind: 'brief-questions', run: 'A1-01-brief-write' } },
   decision: { question: QUESTION },
   obstacle: { question: { ...QUESTION, kind: 'environment' } },
-  dispute: { findings: ['F1', 'F2'], text: 'F2 is still open: the flag is not documented.' },
-  'attempts-exhausted': { role: 'fix', limit: 3 },
-  errors: { error: 'gh pr view failed: HTTP 502', count: 5 },
-  closed: {},
+  dispute: { findings: ['F1', 'F2'], text: 'F2 is still open: the flag is not documented.', run: null, note: '' },
+  'attempts-exhausted': { role: 'fix', limit: 3, run: null },
+  errors: { error: 'gh pr view failed: HTTP 502', count: 5, run: null },
+  closed: { from: null },
   'code-scanning-alerts': { alerts: ['js/sql-injection at lib/db.mjs:12'] },
   approve: {},
   review: { stale: false },
@@ -357,12 +358,20 @@ export function traceSample() {
     status: { kind: 'waiting', code: 'merge-delay', since: '2026-12-01T10:40:00.000Z', until: '2026-12-01T10:45:00.000Z' },
     pr: 42,
     author: 'example-bot',
-    claimedSha: TRACE_HEAD,
+    claim: {
+      sha: TRACE_HEAD,
+      at: '2026-12-01T10:00:00.000Z',
+      ciPendingSince: null,
+      outOfScope: [],
+      workflowFiles: [],
+      criteria: null,
+      commands: null,
+      results: null,
+    },
     costUsd: 12.34,
     attempts: { implement: 1, fix: 1, verify: 2, brief: 1 },
-    verified: { sha: TRACE_HEAD, patchId: '9b2d4e1f', at: '2026-12-01T10:30:00.000Z' },
+    verification: { sha: TRACE_HEAD, at: '2026-12-01T10:30:00.000Z', patchId: '9b2d4e1f', run: 'A3-02-verify' },
     verdicts: [first, second],
-    verdict: second,
     // The verifier re-checked the finding as F1, so it was not a candidate again.
     review: {
       sha: TRACE_HEAD,
@@ -375,7 +384,7 @@ export function traceSample() {
       leftOut: 0,
       candidates: [],
     },
-    approved: {
+    approval: {
       patchId: '9b2d4e1f',
       sha: TRACE_HEAD,
       at: '2026-12-01T10:40:00.000Z',
@@ -584,8 +593,20 @@ function sampleManifest(dir, policy) {
 // A legacy ledger is one a driver from before ledger versions wrote, with
 // every entry over the version 2 defaults. Any other records the runs of the
 // events, as the driver that holds the lock would, unless `runs` gives them.
-// An entry with a stage is kept over the version 3 defaults. Any other names
-// a version 2 state, and the migration from version 2 does the rest.
+// An entry with a stage is a version 4 entry over the fresh one of its stage.
+// Any other names a version 2 state, and the steps from version 2 and 3 do the
+// rest, as they would for an older ledger.
+// An entry with a stage is a version 4 entry, so a version 3 or 2 name in it is a mistake of the test.
+function versionFour(id, fields) {
+  const unknown = Object.keys(fields).filter((member) => !ENTRY_MEMBERS.includes(member))
+
+  if (unknown.length > 0) {
+    throw new Error(`${id} has a stage, so it is a version 4 entry, and it holds ${unknown.join(', ')}`)
+  }
+
+  return { ...freshPr(fields.stage), ...fields }
+}
+
 function ledgerOf(options, entries) {
   if (options.legacy) {
     const prs = Object.entries(entries).map(([id, fields]) => [id, { ...versionTwoPr(), ...fields }])
@@ -599,10 +620,10 @@ function ledgerOf(options, entries) {
   const context = (id) => ({ id, briefWritten: false, runs, events, at: migratedAt })
   const prs = Object.entries(entries).map(([id, fields]) => [
     id,
-    fields.stage ? { ...freshPr(), ...fields } : fromVersionTwo({ ...versionTwoPr(), ...fields }, context(id)),
+    fields.stage ? versionFour(id, fields) : fromVersionThree(fromVersionTwo({ ...versionTwoPr(), ...fields }, context(id)), { id, runs }),
   ])
 
-  return { version: 3, prs: Object.fromEntries(prs), runs, hold: options.hold }
+  return { version: 4, prs: Object.fromEntries(prs), runs, hold: options.hold }
 }
 
 export function makeRollout(overrides = {}) {
