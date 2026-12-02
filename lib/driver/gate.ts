@@ -421,7 +421,8 @@ export async function mergeCandidate(
   // The prose may change while the cause stays, as a check moving from
   // missing to running. That is not a new event.
   const changed = entry.gate?.action !== verdict.action || entry.gate?.code !== verdict.code
-  const stored: GateVerdict = {
+  // This tick's verdict always has its code. Only a stored one of an older driver has none.
+  const stored: GateVerdict & { code: string } = {
     ...verdict,
     mergeState: github,
     sha: facts.pr?.headRefOid ?? null,

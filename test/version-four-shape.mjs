@@ -90,8 +90,20 @@ function checkPr(result, label) {
   }
 }
 
-// The entry has exactly the members of its stage, and each group, note record and gained status its own. `ordered`
-// holds the members to the order the step writes them.
+// A save drops a member that is undefined, so the stored entry would lack it.
+function checkDefined(value, label) {
+  if (value === null || typeof value !== 'object') {
+    return
+  }
+
+  for (const [key, member] of Object.entries(value)) {
+    assert.notEqual(member, undefined, `${label}: ${key} is undefined`)
+    checkDefined(member, `${label}.${key}`)
+  }
+}
+
+// The entry has exactly the members of its stage, and each group, note record and gained status its own, and no
+// member is undefined. `ordered` holds the members to the order the step writes them.
 export function checkShape(result, label, { ordered = false } = {}) {
   const keys = (value) => (ordered ? Object.keys(value) : Object.keys(value).sort())
   const listed = (members) => (ordered ? members : [...members].sort())
@@ -110,4 +122,5 @@ export function checkShape(result, label, { ordered = false } = {}) {
 
   checkGained(result.status, label)
   checkPr(result, label)
+  checkDefined(result, label)
 }

@@ -161,7 +161,8 @@ type StoredRun = Pick<RunRecord, 'id' | 'role'> & {
 // names the PR it waits for in `after`.
 interface StoredVerdict {
   action: string
-  code: string
+  // A verdict from before the gate named its verdicts has none.
+  code?: string
   reasons: string[]
   mergeState?: string
   sha?: string | null
@@ -884,7 +885,7 @@ function verdictStatus(verdict: StoredVerdict, facts: VerdictFacts): Unstamped<M
     return { kind: 'needs-you', code: 'merge-by-hand', mergeState: verdict.mergeState ?? '' }
   }
 
-  const status = verdict.action === 'wait' ? VERDICT_STATUSES.get(verdict.code) : undefined
+  const status = verdict.action === 'wait' && verdict.code !== undefined ? VERDICT_STATUSES.get(verdict.code) : undefined
 
   return status ? status(verdict, facts) : null
 }
@@ -1639,7 +1640,7 @@ function gateOf(entry: StoredVersionThree): GateVerdict | null {
 
   return {
     action: gate.action,
-    code: gate.code,
+    code: gate.code ?? null,
     reasons: gate.reasons ?? [],
     mergeState: gate.mergeState ?? null,
     sha: gate.sha ?? null,

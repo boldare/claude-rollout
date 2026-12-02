@@ -723,10 +723,10 @@ export interface Findings {
   items: Finding[]
 }
 
-// The gate's last verdict.
+// The gate's last verdict. One from before the gate named its verdicts has no code.
 export interface GateVerdict {
   action: string
-  code: string
+  code: string | null
   reasons: string[]
   mergeState: string | null
   sha: string | null
