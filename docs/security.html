@@ -850,8 +850,8 @@
           Under <code>sandbox.runtime: docker</code> nothing of the driver's environment arrives. A container gets, by name, the values of
           the table that apply (<code>GH_TOKEN</code>, <code>GH_REPO</code>, <code>GIT_TERMINAL_PROMPT</code>, <code>ROLLOUT_ROLE</code>,
           empty <code>NPM_TOKEN</code> and <code>NODE_AUTH_TOKEN</code>), an <code>NPM_CONFIG_USERCONFIG</code> that names an empty file in
-          the image, the Claude token, the git identity, Claude Code's two settings, the names in
-          <a href="manifest.html#sandbox-passEnv"><code>sandbox.passEnv</code></a
+          the image, pnpm's store in its home when the rollout uses pnpm, the Claude token, the git identity, Claude Code's two settings,
+          the names in <a href="manifest.html#sandbox-passEnv"><code>sandbox.passEnv</code></a
           >, and its own <code>HOME</code>, <code>PATH</code> and <code>TMPDIR</code>. It gets no <code>GH_CONFIG_DIR</code> and no
           <code>GITHUB_TOKEN</code>. A container of the driver's git gets only the bot's token, <code>GIT_TERMINAL_PROMPT</code> and the git
           identity. See <a href="manifest.html#sandbox"><code>sandbox</code></a

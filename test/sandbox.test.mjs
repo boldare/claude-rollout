@@ -20,6 +20,7 @@ import {
   homePath,
   hostRuntime,
   imageFor,
+  pnpmPin,
   processStartTime,
   runtimeFor,
   runtimeLine,
@@ -416,7 +417,16 @@ test('containerEnv and dockerEnv: passEnv and the runtime variables reach them, 
   assert.equal(container.NPM_CONFIG_USERCONFIG, '/etc/rollout/npmrc')
   assert.equal(container.CLAUDE_CODE_OAUTH_TOKEN, OAUTH_TOKEN)
 
-  for (const name of ['SYNTHETIC_DRIVER_SECRET', 'GITHUB_TOKEN', 'GH_CONFIG_DIR', 'PATH', 'HOME', 'DOCKER_HOST']) {
+  for (const name of [
+    'SYNTHETIC_DRIVER_SECRET',
+    'GITHUB_TOKEN',
+    'GH_CONFIG_DIR',
+    'PATH',
+    'HOME',
+    'DOCKER_HOST',
+    'npm_config_store_dir',
+    'pnpm_config_store_dir',
+  ]) {
     assert.equal(name in container, false, name)
   }
 
@@ -428,6 +438,25 @@ test('containerEnv and dockerEnv: passEnv and the runtime variables reach them, 
   for (const name of Object.keys(client)) {
     assert.ok(['PATH', 'HOME'].includes(name) || name.startsWith('DOCKER_') || name in container, name)
   }
+})
+
+test('containerEnv under pnpm: every container but git keeps the store in its home, in both spellings', () => {
+  const { manifest, pr, clone } = dockerRollout()
+  const store = '/home/agent/.local/share/pnpm/store'
+
+  manifest.repo.install = 'pnpm install --frozen-lockfile'
+
+  for (const role of ['implement', 'verify', 'install', 'gate']) {
+    const container = containerEnv(manifest, { command: 'sh', args: [], cwd: clone, env: {}, role, pr, run: `A1-${role}-0123abcd` })
+
+    assert.equal(container.npm_config_store_dir, store, role)
+    assert.equal(container.pnpm_config_store_dir, store, role)
+  }
+
+  const gitEnv = containerEnv(manifest, { command: 'git', args: [], cwd: clone, env: {}, role: 'git', pr, run: 'A1-git-0123abcd' })
+
+  assert.equal('npm_config_store_dir' in gitEnv, false)
+  assert.equal('pnpm_config_store_dir' in gitEnv, false)
 })
 
 test('containerEnv for a git container: the bot token, the prompt switch and the identity, nothing else of the spec or passEnv, and no token file read', async () => {
@@ -617,13 +646,15 @@ test('buildImage: docker build of sandbox/ with the host versions of claude and 
 
   manifest.claudeBin = versionTools(dir, docker.bin)
 
-  assert.deepEqual(await buildImage(manifest, { stdio: 'ignore' }), { code: 0, image: 'rollout-agent:2.1.309' })
+  assert.deepEqual(await buildImage(manifest, { stdio: 'ignore' }), { code: 0, image: 'rollout-agent:2.1.309', pnpm: null })
   assert.deepEqual(docker.calls().at(-1).args, [
     'build',
     '--build-arg',
     'CLAUDE_VERSION=2.1.309',
     '--build-arg',
     'GH_VERSION=2.103.3',
+    '--build-arg',
+    'PNPM_VERSION=latest',
     '-t',
     'rollout-agent:2.1.309',
     join(manifest.home, 'sandbox'),
@@ -631,6 +662,42 @@ test('buildImage: docker build of sandbox/ with the host versions of claude and 
 
   manifest.claudeBin = join(dir, 'no-such-claude')
   await assert.rejects(buildImage(manifest, { stdio: 'ignore' }), /no-such-claude --version printed no x\.y\.z version/)
+})
+
+// repo.path with one commit whose package.json holds `packageManager`, and origin/<base> on it.
+function pinPnpm(manifest, packageManager) {
+  const repo = manifest.repo.path
+
+  git(repo, 'init', '--quiet')
+  writeFileSync(join(repo, 'package.json'), `${JSON.stringify({ name: 'widgets', packageManager })}\n`)
+  git(repo, 'add', 'package.json')
+  git(repo, 'commit', '--quiet', '-m', 'pin pnpm')
+  git(repo, 'update-ref', `refs/remotes/origin/${manifest.repo.base}`, 'HEAD')
+}
+
+test('pnpmPin: the exact pnpm version of packageManager, with or without its hash, and null for anything else', () => {
+  const pin = (packageManager) => pnpmPin(JSON.stringify({ packageManager }))
+
+  assert.equal(pin('pnpm@10.34.9'), '10.34.9')
+  assert.equal(pin('pnpm@10.34.9+sha512.0123abcd'), '10.34.9')
+  assert.equal(pin('pnpm@11.0.0-rc.1'), '11.0.0-rc.1')
+
+  for (const other of ['yarn@4.5.0', 'npm@11.6.0', 'pnpm@10', 'pnpm@latest', 'pnpm@^10.0.0', 42, undefined]) {
+    assert.equal(pin(other), null, String(other))
+  }
+
+  assert.equal(pnpmPin('{ not json'), null)
+  assert.equal(pnpmPin('null'), null)
+})
+
+test('buildImage: the pnpm that packageManager pins on origin/<base> goes into the image', async () => {
+  const { dir, docker, manifest } = dockerRollout({}, { pinned: false })
+
+  manifest.claudeBin = versionTools(dir, docker.bin)
+  pinPnpm(manifest, 'pnpm@10.34.9+sha512.0123abcd')
+
+  assert.deepEqual(await buildImage(manifest, { stdio: 'ignore' }), { code: 0, image: 'rollout-agent:2.1.309', pnpm: '10.34.9' })
+  assert.ok(docker.calls().at(-1).args.includes('PNPM_VERSION=10.34.9'))
 })
 
 test('the CLI: sandbox build under either runtime, and an unknown sandbox command', () => {
@@ -646,19 +713,31 @@ test('the CLI: sandbox build under either runtime, and an unknown sandbox comman
     const built = cli('sandbox', 'build', '--dir', dir)
 
     assert.equal(built.status, 0, built.stderr)
-    assert.equal(built.stdout, 'built rollout-agent:2.1.309\n')
-    assert.deepEqual(calls().at(-1).args.slice(0, 7), [
+    assert.equal(built.stdout, 'built rollout-agent:2.1.309 with the latest pnpm, because origin/main pins none in packageManager\n')
+    assert.deepEqual(calls().at(-1).args.slice(0, 9), [
       'build',
       '--build-arg',
       'CLAUDE_VERSION=2.1.309',
       '--build-arg',
       'GH_VERSION=2.103.3',
+      '--build-arg',
+      'PNPM_VERSION=latest',
       '-t',
       'rollout-agent:2.1.309',
     ])
 
-    assert.match(calls().at(-1).args[7], /sandbox$/)
+    assert.match(calls().at(-1).args[9], /sandbox$/)
   }
+
+  const pinned = dockerRollout({}, { pinned: false })
+
+  pinPnpm(pinned.manifest, 'pnpm@10.34.9')
+  editManifest(pinned.dir, (raw) => ({ ...raw, claudeBin: versionTools(pinned.dir, pinned.docker.bin) }))
+
+  const built = cli('sandbox', 'build', '--dir', pinned.dir)
+
+  assert.equal(built.status, 0, built.stderr)
+  assert.equal(built.stdout, 'built rollout-agent:2.1.309 with pnpm 10.34.9, the version packageManager pins on origin/main\n')
 
   const bogus = cli('sandbox', 'bogus', '--dir', host)
 
@@ -714,7 +793,7 @@ function versionRun(tool) {
 }
 
 const RUNTIME_INFO =
-  "info claudeBin and repo.pathPrepend apply on the host only. In the container agents run the image's claude, gh and node"
+  "info claudeBin and repo.pathPrepend apply on the host only. In the container agents run the image's claude, gh, node and package managers"
 
 test('runtimeCheck under Docker: the daemon, the image, its claude and gh and the token pass, through the docker calls preflight makes', async () => {
   const { docker, manifest } = dockerRollout()
@@ -816,6 +895,54 @@ test('runtimeCheck under Docker: an image claude below the verified version fail
   for (const host of [null, 'Claude Code']) {
     assert.deepEqual((await runtimeCheck(newer.manifest, host)).warnings, [], String(host))
   }
+})
+
+test('runtimeCheck under Docker: the package manager of repo.install runs in the image, and a pnpm other than the pinned one warns', async () => {
+  const { docker, manifest } = dockerRollout()
+
+  manifest.repo.install = 'pnpm install --frozen-lockfile'
+  docker.setState({ images: [IMAGE] })
+  imageTools(docker)
+  writeFileSync(join(docker.bin, 'pnpm'), "#!/bin/sh\necho '12.26.0'\n", { mode: 0o755 })
+
+  const unpinned = await runtimeCheck(manifest, null)
+
+  assert.deepEqual(unpinned.problems, [])
+  assert.deepEqual(unpinned.warnings, [])
+  assert.ok(unpinned.lines.includes('ok   pnpm in the image: 12.26.0'), unpinned.lines.join('\n'))
+  assert.deepEqual(dockerCalls(docker).at(-1), versionRun('pnpm'))
+
+  pinPnpm(manifest, 'pnpm@10.34.9')
+
+  const pinned = await runtimeCheck(manifest, null)
+
+  assert.deepEqual(pinned.problems, [])
+  assert.deepEqual(pinned.warnings, [
+    `the image has pnpm 12.26.0 and origin/main pins pnpm 10.34.9 in packageManager. pnpm 10 and later then fetch 10.34.9 in every container, older ones run 12.26.0: rebuild with rollout.mjs sandbox build --dir ${manifest.dir}`,
+  ])
+
+  writeFileSync(join(docker.bin, 'pnpm'), "#!/bin/sh\necho '10.34.9'\n", { mode: 0o755 })
+  assert.deepEqual((await runtimeCheck(manifest, null)).warnings, [])
+})
+
+test('runtimeCheck under Docker: a package manager the image lacks is a problem, and the checks after it still run', async () => {
+  const { docker, manifest } = dockerRollout()
+
+  manifest.repo.install = 'pnpm install --frozen-lockfile'
+  docker.setState({ images: [IMAGE] })
+  imageTools(docker)
+  writeFileSync(join(docker.bin, 'pnpm'), '#!/bin/sh\necho \'exec: "pnpm": executable file not found in $PATH\' >&2\nexit 127\n', {
+    mode: 0o755,
+  })
+
+  const { lines, problems } = await runtimeCheck(manifest, null)
+
+  assert.deepEqual(problems, [
+    `pnpm does not answer --version in the image. The image that sandbox build makes has npm, pnpm and Yarn 1: rebuild it with rollout.mjs sandbox build --dir ${manifest.dir}, or name an image with pnpm in sandbox.image`,
+  ])
+
+  assert.ok(lines.includes('FAIL pnpm in the image: exec: "pnpm": executable file not found in $PATH'), lines.join('\n'))
+  assert.deepEqual(lines.slice(-2), ['ok   sandbox.oauthTokenFile: mode 600, not empty', RUNTIME_INFO])
 })
 
 test('runtimeCheck under Docker: an empty token file, or ANTHROPIC_API_KEY in passEnv but unset, is a problem', async () => {

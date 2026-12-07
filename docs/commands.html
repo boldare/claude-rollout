@@ -864,7 +864,9 @@ node $R release --all --dir D</code></pre>
                 <td class="name">node, package manager</td>
                 <td>
                   Either is missing. The manager is the first word of <code>repo.install</code> or of a
-                  <code>repo.verify.common</code> step, when it is npm, pnpm, yarn or bun. npx, pnpx and bunx count as their manager.
+                  <code>repo.verify.common</code> step, when it is npm, pnpm, yarn or bun. npx, pnpx and bunx count as their manager. Under
+                  <code>sandbox.runtime: docker</code> the commands run in the image, so the runtime check looks for the manager there and
+                  this one is skipped.
                 </td>
               </tr>
               <tr>
@@ -885,9 +887,11 @@ node $R release --all --dir D</code></pre>
                   <code>sandbox.runtime: docker</code> it fails when there is no docker client on PATH, when
                   <code>docker version</code> gets no answer from the daemon, when the image is missing (build it with
                   <a href="#cmd-sandbox">sandbox build</a>), when claude or gh in the image is older than the verified versions or prints
-                  none, when <code>sandbox.oauthTokenFile</code> is empty, or when <code>sandbox.passEnv</code> names
-                  <code>ANTHROPIC_API_KEY</code> and it is not set. It warns when the image's claude differs from yours. An
-                  <code>info</code> line says that <code>claudeBin</code> and <code>repo.pathPrepend</code> apply on the host only.
+                  none, when the package manager of the row above does not answer <code>--version</code> in the image, when
+                  <code>sandbox.oauthTokenFile</code> is empty, or when <code>sandbox.passEnv</code> names <code>ANTHROPIC_API_KEY</code>
+                  and it is not set. It warns when the image's claude differs from yours, and when its pnpm is not the one
+                  <code>packageManager</code> pins on <code>origin/&lt;base&gt;</code>. An <code>info</code> line says that
+                  <code>claudeBin</code> and <code>repo.pathPrepend</code> apply on the host only.
                 </td>
               </tr>
               <tr>
@@ -988,12 +992,13 @@ node $R release --all --dir D</code></pre>
         <p>
           Builds the image of the <a href="manifest.html#sandbox">Docker runtime</a> from <code>sandbox/</code> in the skill directory, with
           <code>docker build</code>. It reads the versions of your <code>claude</code> (<code>claudeBin</code>) and <code>gh</code> and
-          installs the same ones in the image. The tag is <code>sandbox.image</code>, else
-          <code>rollout-agent:&lt;claude version&gt;</code>, the default image of the runtime. When the build succeeds it prints
-          <code>built &lt;image&gt;</code>, and otherwise it exits with the code of <code>docker build</code>. A tool that prints no version
-          stops it before the build. It works under either runtime, so you can build the image before you switch. Run it again after
-          <code>claude</code> updates, because the default tag follows it and the driver never pulls an image. Any other subcommand prints
-          the known ones and exits 1.
+          installs the same ones in the image. It also installs the pnpm that <code>packageManager</code> pins in
+          <code>package.json</code> on <code>origin/&lt;base&gt;</code> of <code>repo.path</code>, or the latest pnpm when it pins none. The
+          tag is <code>sandbox.image</code>, else <code>rollout-agent:&lt;claude version&gt;</code>, the default image of the runtime. When
+          the build succeeds it prints <code>built &lt;image&gt;</code> and the pnpm it installed, and otherwise it exits with the code of
+          <code>docker build</code>. A tool that prints no version stops it before the build. It works under either runtime, so you can
+          build the image before you switch. Run it again after <code>claude</code> updates, because the default tag follows it and the
+          driver never pulls an image. Any other subcommand prints the known ones and exits 1.
         </p>
 
         <h3 id="cmd-help">help <a class="anchor" href="#cmd-help" aria-label="Link to this command">#</a></h3>

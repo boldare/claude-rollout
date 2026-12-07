@@ -952,6 +952,7 @@ test('validateManifest: sandbox, when set, is a mapping of known keys, each with
       ['sandbox.passEnv: 1PASSWORD is not a variable name', 'sandbox.passEnv: A-B is not a variable name'],
     ],
     [{ passEnv: ['GH_TOKEN', 'PATH'] }, ['sandbox.passEnv: GH_TOKEN is set by the runtime', 'sandbox.passEnv: PATH is set by the runtime']],
+    [{ passEnv: ['pnpm_config_store_dir'] }, ['sandbox.passEnv: pnpm_config_store_dir is set by the runtime']],
     [{ passEnv: ['ROLLOUT_DIR'] }, ['sandbox.passEnv: ROLLOUT_DIR is a rollout variable, and agents get none but ROLLOUT_ROLE']],
     [{ memory: '4' }, [memory]],
     [{ memory: 4 }, [memory]],

@@ -41,7 +41,6 @@ import {
   guardSelfTest,
   liveGuardTest,
   originCheck,
-  probeTools,
   runtimeCheck,
   sshHostname,
   storedLoginCheck,
@@ -49,6 +48,7 @@ import {
   VERIFIED_VERSIONS,
   versionWarning,
 } from '../lib/preflight.mjs'
+import { probeTools } from '../lib/managers.ts'
 import { buildImage, runtimeLine, runtimeSummary } from '../lib/sandbox.mjs'
 import { removeMirror } from '../lib/worktree.mjs'
 import { startServer } from '../lib/server.mjs'
@@ -570,7 +570,10 @@ async function preflight(manifest) {
 
   warnings.push(...userSettings.warnings)
 
-  for (const tool of probeTools(manifest)) {
+  // Under Docker the commands run in the image, and runtimeCheck looks for their tools there.
+  const hostTools = manifest.sandbox?.runtime === 'docker' ? [] : probeTools(manifest)
+
+  for (const tool of hostTools) {
     await probe(tool, tool, ['--version'])
   }
 
@@ -924,14 +927,19 @@ async function main() {
         process.exit(1)
       }
 
-      const { code, image } = await buildImage(manifest)
+      const { code, image, pnpm } = await buildImage(manifest)
 
       if (code !== 0) {
         console.error(`docker build of ${image} exited ${code}`)
         process.exit(code ?? 1)
       }
 
-      console.log(`built ${image}`)
+      if (pnpm) {
+        console.log(`built ${image} with pnpm ${pnpm}, the version packageManager pins on origin/${manifest.repo.base}`)
+      } else {
+        console.log(`built ${image} with the latest pnpm, because origin/${manifest.repo.base} pins none in packageManager`)
+      }
+
       break
     }
 
