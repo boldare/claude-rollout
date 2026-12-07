@@ -285,8 +285,9 @@ chmod 600 ~/.config/rollout/claude-token</code></pre>
             <ul>
               <li><code>repo.agentToken</code> is required, and <code>mcpConfig</code> is refused.</li>
               <li>
-                The image has node 24 and npm and no pnpm. <code>repo.install</code> and the ready and pre-verify commands run in it, so the
-                <code>pnpm install</code> of the example above does not work there.
+                The image has node 24, npm, Yarn 1 and pnpm. <code>sandbox build</code> installs the pnpm that
+                <code>packageManager</code> pins on the base branch, so <code>repo.install</code> and the ready and pre-verify commands run
+                with the project's pnpm.
               </li>
               <li>
                 A Docker VM must share the directories of the clones and the skill (colima shares your home directory by default), and it

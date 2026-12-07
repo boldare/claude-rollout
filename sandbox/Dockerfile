@@ -1,11 +1,12 @@
 # The agents' image for sandbox.runtime docker. Build it with `node $R sandbox build`,
-# which passes the host's claude and gh versions.
+# which passes the host's claude and gh versions and the pnpm the project pins.
 FROM node:24-bookworm-slim
 
 ARG CLAUDE_VERSION
 ARG GH_VERSION
+ARG PNPM_VERSION
 
-RUN test -n "$CLAUDE_VERSION" && test -n "$GH_VERSION"
+RUN test -n "$CLAUDE_VERSION" && test -n "$GH_VERSION" && test -n "$PNPM_VERSION"
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl git iptables dnsutils procps util-linux \
@@ -19,6 +20,10 @@ RUN arch="$(dpkg --print-architecture)" \
   && rm -rf /tmp/gh.tar.gz "/tmp/${release}"
 
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_VERSION}" && npm cache clean --force
+
+# A global pnpm rather than corepack's shim: it answers --version with no network, and pnpm 10 and
+# later switch to the version a project pins. Node 25 and later no longer ship corepack.
+RUN npm install -g "pnpm@${PNPM_VERSION}" && npm cache clean --force
 
 RUN usermod -l agent -d /home/agent -m node && groupmod -n agent node
 

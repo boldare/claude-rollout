@@ -15,7 +15,7 @@ import {
   claudeWrapperWarning,
   imageToolCheck,
   originCheck,
-  probeTools,
+  pnpmPinWarning,
   runtimeCheck,
   sshHostname,
   storedLoginCheck,
@@ -23,6 +23,7 @@ import {
   VERIFIED_VERSIONS,
   versionWarning,
 } from '../lib/preflight.mjs'
+import { probeTools, usesPnpm } from '../lib/managers.ts'
 import { fakeGitHub, makeRollout } from './fixtures.mjs'
 
 function tools(install, verify) {
@@ -171,6 +172,14 @@ test('probe tools ignore unknown words', () => {
 test('probe tools are only node without install or verify steps', () => {
   assert.deepEqual(tools(undefined, {}), ['node'])
   assert.deepEqual(tools(undefined, null), ['node'])
+})
+
+test('usesPnpm: pnpm or pnpx first in repo.install or a repo.verify.common step', () => {
+  assert.equal(usesPnpm({ repo: { install: 'pnpm install --frozen-lockfile' } }), true)
+  assert.equal(usesPnpm({ repo: { install: 'npm ci', verify: { common: ['pnpx tsc --noEmit'] } } }), true)
+  assert.equal(usesPnpm({ repo: { install: 'npm ci', verify: { common: ['npm test'] } } }), false)
+  assert.equal(usesPnpm({ repo: { install: 'make pnpm', verify: null } }), false)
+  assert.equal(usesPnpm({ repo: {} }), false)
 })
 
 const myLib = { repo: { github: 'My-Org/my-lib' } }
@@ -809,6 +818,23 @@ test('imageToolCheck: fails on a failed run, no version or one below the floor, 
 
   assert.equal(failed.line, 'FAIL claude in the image: exec: "claude": executable file not found in $PATH')
   assert.ok(failed.problem)
+})
+
+test('imageToolCheck: a tool with no verified version passes with any version it prints', () => {
+  assert.deepEqual(imageToolCheck('pnpm', { code: 0, stdout: '9.0.0\n', stderr: '' }, '/rollouts/demo'), {
+    found: '9.0.0',
+    line: 'ok   pnpm in the image: 9.0.0',
+    problem: null,
+  })
+})
+
+test('pnpmPinWarning: none for the pinned version, a prerelease included, and a rebuild hint for any other', () => {
+  assert.equal(pnpmPinWarning('10.34.9', '10.34.9', 'main', '/rollouts/demo'), null)
+  assert.equal(pnpmPinWarning('11.0.0', '11.0.0-rc.1', 'main', '/rollouts/demo'), null)
+  assert.equal(
+    pnpmPinWarning('12.26.0', '10.34.9', 'develop', '/rollouts/demo'),
+    'the image has pnpm 12.26.0 and origin/develop pins pnpm 10.34.9 in packageManager. pnpm 10 and later then fetch 10.34.9 in every container, older ones run 12.26.0: rebuild with rollout.mjs sandbox build --dir /rollouts/demo',
+  )
 })
 
 const CONTAINER_PROBES = BOUNDARY_PROBES.map((probe) => probe.name).filter((name) => name !== 'stop')

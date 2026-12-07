@@ -1449,10 +1449,11 @@ prs:
                   passed variable never replaces the bot's token or the container's paths: <code>GH_TOKEN</code>, <code>GH_REPO</code>,
                   <code>GIT_TERMINAL_PROMPT</code>, <code>NPM_TOKEN</code>, <code>NODE_AUTH_TOKEN</code>, <code>ROLLOUT_ROLE</code>,
                   <code>CLAUDE_CODE_DISABLE_AUTO_MEMORY</code>, <code>CLAUDE_CODE_PROMPT_CACHE_TTL</code>,
-                  <code>NPM_CONFIG_USERCONFIG</code>, <code>CLAUDE_CODE_OAUTH_TOKEN</code>, <code>GIT_AUTHOR_NAME</code>,
-                  <code>GIT_COMMITTER_NAME</code>, <code>GIT_AUTHOR_EMAIL</code>, <code>GIT_COMMITTER_EMAIL</code>, <code>HOME</code>,
-                  <code>PATH</code>, <code>TMPDIR</code>, <code>HOST_UID</code>, <code>HOST_GID</code> and <code>ALLOWED_DOMAINS</code>. So
-                  is any name that starts with <code>ROLLOUT_</code>.
+                  <code>NPM_CONFIG_USERCONFIG</code>, <code>npm_config_store_dir</code>, <code>pnpm_config_store_dir</code>,
+                  <code>CLAUDE_CODE_OAUTH_TOKEN</code>, <code>GIT_AUTHOR_NAME</code>, <code>GIT_COMMITTER_NAME</code>,
+                  <code>GIT_AUTHOR_EMAIL</code>, <code>GIT_COMMITTER_EMAIL</code>, <code>HOME</code>, <code>PATH</code>,
+                  <code>TMPDIR</code>, <code>HOST_UID</code>, <code>HOST_GID</code> and <code>ALLOWED_DOMAINS</code>. So is any name that
+                  starts with <code>ROLLOUT_</code>.
                 </td>
               </tr>
               <tr id="sandbox-memory">
@@ -1497,10 +1498,13 @@ prs:
             <strong>Only the variables it needs.</strong> A container gets the bot's <code>GH_TOKEN</code>, <code>GH_REPO</code>,
             <code>ROLLOUT_ROLE</code>, empty <code>NPM_TOKEN</code> and <code>NODE_AUTH_TOKEN</code>, an
             <code>NPM_CONFIG_USERCONFIG</code> that names an empty file in the image, the OAuth token, the git identity, Claude Code's own
-            settings, the names in <code>passEnv</code>, and its own <code>HOME</code>, <code>PATH</code> and <code>TMPDIR</code>. No
-            <code>GH_CONFIG_DIR</code>, no <code>GITHUB_TOKEN</code> and nothing else of the driver's environment. A container of the
-            driver's git gets less: the bot's <code>GH_TOKEN</code>, <code>GIT_TERMINAL_PROMPT</code> and the git identity, and its own
-            <code>HOME</code>, <code>PATH</code> and <code>TMPDIR</code>. Their values never appear on the docker command line.
+            settings, the names in <code>passEnv</code>, and its own <code>HOME</code>, <code>PATH</code> and <code>TMPDIR</code>. When
+            <code>repo.install</code> or a <code>repo.verify.common</code> step starts with pnpm, it also gets
+            <code>npm_config_store_dir</code> and <code>pnpm_config_store_dir</code>, which keep pnpm's store in its home. Without them pnpm
+            puts the store in the clone, because the clone and the home are separate mounts. No <code>GH_CONFIG_DIR</code>, no
+            <code>GITHUB_TOKEN</code> and nothing else of the driver's environment. A container of the driver's git gets less: the bot's
+            <code>GH_TOKEN</code>, <code>GIT_TERMINAL_PROMPT</code> and the git identity, and its own <code>HOME</code>,
+            <code>PATH</code> and <code>TMPDIR</code>. Their values never appear on the docker command line.
           </li>
           <li>
             <strong>Two kinds of home.</strong> The implementer and its fixes share <code>&lt;id&gt;.home/</code> next to the clone. It is
@@ -1523,7 +1527,10 @@ prs:
             never pulls it: it runs containers with <code>--pull never</code>, so an image of that name on a registry is never fetched. The
             default tag follows your <code>claude</code>, so after <code>claude</code> updates, run <code>sandbox build</code> again or pin
             <a href="#sandbox-image"><code>sandbox.image</code></a
-            >. The image has node 24 with npm and the Yarn 1 of the node image, and no pnpm.
+            >. The image has node 24 with npm, the Yarn 1 of the node image, and pnpm: the version that <code>packageManager</code> pins in
+            <code>package.json</code> on <code>origin/&lt;base&gt;</code>, or the latest when it pins none. pnpm 10 and later switch to a
+            project's pin by themselves, so an image built for another project still works and fetches the pinned pnpm in every container.
+            Preflight warns when the image's pnpm is not the pinned one.
           </li>
           <li>
             <strong>claudeBin and repo.pathPrepend do not apply inside.</strong> Agents run the image's <code>claude</code>, and commands
