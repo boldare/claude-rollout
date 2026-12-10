@@ -988,6 +988,29 @@ test('transitions: escalateErrors escalates a PR after repeated errors', () => {
   })
 })
 
+test('transitions: escalateErrors writes the count it is given, and the running commands stop on pre-verify', () => {
+  const entry = entryWith({ state: 'ready_claimed', pr: 7, claimedSha: SHA, lastError: 'npm test did not start: spawn sh ENOENT' })
+
+  commandsStarted(entry, { sha: SHA, at: EARLIER })
+
+  const before = structuredClone(entry)
+
+  escalateErrors(entry, { at: AT, run: null, count: 5 })
+
+  assert.equal(before.tickErrors, 0)
+  assert.deepEqual(entry, {
+    ...before,
+    status: {
+      kind: 'needs-you',
+      code: 'errors',
+      error: 'npm test did not start: spawn sh ENOENT',
+      count: 5,
+      run: null,
+      since: AT,
+    },
+  })
+})
+
 test('transitions: escalateErrors on merge keeps the verification', () => {
   const entry = entryWith({ state: 'verified', pr: 7, claimedSha: SHA, verified: verification(), lastError: 'HTTP 502', tickErrors: 5 })
 

@@ -744,6 +744,182 @@ test('pre-verify: a job that throws logs on-done-error, keeps the PR ready_claim
   assert.deepEqual(seam.commands(), ['npm test'])
 })
 
+// What runCommand resolves with when the shell or the Docker client could not be run.
+const NOT_STARTED = commandRun({ exitCode: null, tail: 'spawn sh ENOENT' })
+const NOT_STARTED_ERROR = 'npm test did not start: spawn sh ENOENT'
+
+test('pre-verify: a required command that did not start is the driver error, so the PR backs off with no fix and no result', async () => {
+  const seam = commandSeam({ 'npm test': NOT_STARTED })
+  const setup = verifiableDriver({ gates: COMMANDS_GATE, runCommand: seam.runCommand })
+  const { manifest, entry, agentCalls } = setup
+  const attempts = { ...entry.attempts }
+
+  await preVerified(setup)
+
+  assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'])
+  assert.equal(entry.backoff.failures, 1)
+  assert.ok(Date.parse(entry.backoff.until) > Date.now(), entry.backoff.until)
+  assert.equal(entry.lastError, NOT_STARTED_ERROR)
+  assert.equal(entry.commandsCleanup, SHA)
+  assert.equal(entry.fix ?? null, null)
+  assert.deepEqual(entry.attempts, attempts)
+  assert.deepEqual(agentCalls, [])
+  assert.equal(entry.claim?.results, null)
+  assert.deepEqual(seam.commands(), ['npm test'])
+  assert.deepEqual(eventsSince(manifest), [...CLAIM_PASSES, { id: 'A1', kind: 'on-done-error', error: `Error: ${NOT_STARTED_ERROR}` }])
+})
+
+test('pre-verify: a command that did not start after one that passed logs no check and records no result for either', async () => {
+  const seam = commandSeam({ 'npm run build': NOT_STARTED })
+  const gates = gatesWith({ preVerify: { required: ['npm test', 'npm run build'] } })
+  const setup = verifiableDriver({ gates, runCommand: seam.runCommand })
+  const { manifest, entry } = setup
+
+  await preVerified(setup)
+
+  assert.deepEqual(seam.commands(), ['npm test', 'npm run build'])
+  assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'])
+  assert.equal(entry.claim?.results, null)
+  assert.deepEqual(eventsSince(manifest), [
+    ...CLAIM_PASSES,
+    { id: 'A1', kind: 'on-done-error', error: 'Error: npm run build did not start: spawn sh ENOENT' },
+  ])
+})
+
+test('pre-verify: a recommended command that did not start backs off too, and no verifier starts', async () => {
+  const seam = commandSeam({ 'npm run lint': NOT_STARTED })
+  const setup = verifiableDriver({ gates: COMMANDS_GATE, runCommand: seam.runCommand })
+  const { entry, agentCalls } = setup
+
+  await preVerified(setup)
+
+  assert.deepEqual(seam.commands(), ['npm test', 'npm run lint'])
+  assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'])
+  assert.equal(entry.backoff.failures, 1)
+  assert.equal(entry.lastError, 'npm run lint did not start: spawn sh ENOENT')
+  assert.equal(entry.claim?.commands, null)
+  assert.deepEqual(agentCalls, [])
+})
+
+test('pre-verify: a command with no exit code and no output did not start, and says only that', async () => {
+  const seam = commandSeam({ 'npm test': commandRun({ exitCode: null, tail: '  \n' }) })
+  const setup = verifiableDriver({ gates: COMMANDS_GATE, runCommand: seam.runCommand })
+
+  await preVerified(setup)
+
+  assert.equal(setup.entry.lastError, 'npm test did not start')
+})
+
+test('pre-verify: after the back-off of a command that did not start, the commands run again and a pass moves on to the verifier', async () => {
+  const outcomes = { 'npm test': NOT_STARTED }
+  const seam = commandSeam(outcomes)
+  const setup = verifiableDriver({ gates: COMMANDS_GATE, runCommand: seam.runCommand })
+  const { manifest, entry } = setup
+
+  await preVerified(setup)
+
+  assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'])
+
+  outcomes['npm test'] = commandRun()
+  entry.backoff.until = null
+
+  await preVerified(setup)
+
+  assert.deepEqual(seam.commands(), ['npm test', 'npm test', 'npm run lint'])
+  assertWaitsForVerifier(entry)
+  assert.equal(entry.commandsCleanup, null)
+  assert.equal(kindsSince(manifest).includes('needs-fix'), false)
+})
+
+test('pre-verify: the fifth command in a row that did not start stops the PR on needs-you errors with one notice, until rollout retry', async () => {
+  const outcomes = { 'npm test': NOT_STARTED }
+  const seam = commandSeam(outcomes)
+  const setup = verifiableDriver({ gates: COMMANDS_GATE, runCommand: seam.runCommand })
+  const { manifest, driver, pr, entry, notices } = setup
+
+  for (let round = 1; round <= 4; round += 1) {
+    await preVerified(setup)
+
+    assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'], `round ${round}`)
+    assert.equal(entry.backoff.failures, round, `round ${round}`)
+    assert.deepEqual(notices, [], `round ${round}`)
+
+    entry.backoff.until = null
+  }
+
+  await preVerified(setup)
+
+  assert.deepEqual(placeOf(entry), ['pre-verify', 'needs-you', 'errors'])
+  assert.deepEqual([entry.status.count, entry.status.error], [5, NOT_STARTED_ERROR])
+  assert.equal(entry.tickErrors, 0)
+  assert.deepEqual(
+    eventsSince(manifest).filter((event) => event.kind === 'escalated'),
+    [{ id: 'A1', kind: 'escalated', reason: 'repeated errors' }],
+  )
+
+  assert.equal(notices.length, 1)
+  assert.ok(notices[0].startsWith('A1: repeated errors'), notices[0])
+  assert.equal(seam.commands().length, 5)
+
+  entry.backoff.until = null
+
+  await driver.advance(pr)
+
+  assert.deepEqual(placeOf(entry), ['pre-verify', 'needs-you', 'errors'])
+  assert.equal(seam.commands().length, 5)
+  assert.equal(notices.length, 1)
+
+  outcomes['npm test'] = commandRun()
+  apply(manifest, driver, { cmd: 'retry', id: 'A1' })
+
+  await preVerified(setup)
+
+  assert.equal(seam.commands().length, 7)
+  assertWaitsForVerifier(entry)
+  assert.equal(notices.length, 1)
+})
+
+test('pre-verify: any other error of the job backs off with no stop, also at the fifth in a row', async () => {
+  const seam = commandSeam({ 'npm test': () => Promise.reject(new Error('the runner went away')) })
+  const setup = verifiableDriver({ gates: COMMANDS_GATE, runCommand: seam.runCommand })
+  const { entry, notices } = setup
+
+  entry.backoff.failures = 4
+
+  await preVerified(setup)
+
+  assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'slot'])
+  assert.equal(entry.backoff.failures, 5)
+  assert.equal(entry.lastError, 'the runner went away')
+  assert.deepEqual(notices, [])
+})
+
+test('pre-verify: a command that failed, timed out or was killed sends the PR to a fix, and a stopped one is dropped, with no back-off', async () => {
+  for (const { name, outcome } of [
+    { name: 'exit 1', outcome: commandRun({ exitCode: 1, tail: 'not ok 3 - parses an empty list\n' }) },
+    { name: 'timed out', outcome: commandRun({ exitCode: null, timedOut: true }) },
+    { name: 'killed', outcome: commandRun({ exitCode: null, signal: 'SIGKILL' }) },
+  ]) {
+    const setup = verifiableDriver({ gates: COMMANDS_GATE, runCommand: commandSeam({ 'npm test': outcome }).runCommand })
+
+    await preVerified(setup)
+
+    assert.deepEqual(placeOf(setup.entry), ['implement', 'waiting', 'slot'], name)
+    assert.equal(setup.entry.fix.reason, 'commands', name)
+    assert.equal(setup.entry.backoff.failures, 0, name)
+  }
+
+  const stopped = commandRun({ exitCode: null, stopped: true })
+  const setup = verifiableDriver({ gates: COMMANDS_GATE, runCommand: commandSeam({ 'npm test': stopped }).runCommand })
+
+  await preVerified(setup)
+
+  assert.deepEqual(placeOf(setup.entry), ['pre-verify', 'waiting', 'slot'])
+  assert.equal(setup.entry.backoff.failures, 0)
+  assert.equal(setup.entry.claim?.results, null)
+  assert.equal(kindsSince(setup.manifest).includes('on-done-error'), false)
+})
+
 test('pre-verify: a pass on the ledger holds across a restart, so a new driver runs no command and starts the verifier', async () => {
   const seam = commandSeam()
   const setup = verifiableDriver({ gates: COMMANDS_GATE, runCommand: seam.runCommand })
@@ -900,9 +1076,14 @@ const PREVIOUS_RUN = 'Your previous run for this reason ended without a final re
 
 // A1 owes a fix for the verifier's findings. Its first fix run, started
 // through the driver, ends with `first`. Every later run never ends.
-async function failedFix(first) {
+function failedFix(first) {
+  return failedFixOf(FIX_OWED, first)
+}
+
+// failedFix with A1 as `known` before the run.
+async function failedFixOf(known, first) {
   let started = 0
-  const setup = modelDriver({ A1: FIX_OWED }, { result: () => (started++ === 0 ? Promise.resolve(first) : new Promise(() => {})) })
+  const setup = modelDriver({ A1: known }, { result: () => (started++ === 0 ? Promise.resolve(first) : new Promise(() => {})) })
 
   await launched(setup, 'fix', { reason: setup.entry.fix?.text, note: setup.entry.fix?.note })
   await waitFor(() => !setup.driver.running.has('A1'), 'the fix run to end')
@@ -963,6 +1144,22 @@ test('a stopped fix run gives the attempt back with no backoff and resumes with 
     const prompt = await nextFixPrompt(setup, { fresh })
 
     assert.ok(prompt.includes(`${PREVIOUS_RUN} (stopped).`), name)
+  }
+})
+
+test('a fix run whose process never started gives the attempt back however long its start took, within the refunds of a PR', async () => {
+  const notStarted = agentResult({ ok: false, error: 'spawn docker ENOENT', costUsd: 0, seconds: 90, notStarted: true })
+
+  for (const { name, known, ending, budget } of [
+    { name: 'not started', known: FIX_OWED, ending: notStarted, budget: [0, 1] },
+    { name: 'refunds spent', known: { ...FIX_OWED, refunds: 5 }, ending: notStarted, budget: [1, 5] },
+    { name: 'started', known: FIX_OWED, ending: { ...notStarted, notStarted: false }, budget: [1, 0] },
+  ]) {
+    const { entry } = await failedFixOf(known, ending)
+
+    assert.deepEqual([entry.attempts.fix, entry.refunds], budget, name)
+    assert.equal(entry.backoff.failures, 1, name)
+    assert.deepEqual(placeOf(entry), ['implement', 'waiting', 'backoff'], name)
   }
 })
 

@@ -271,6 +271,20 @@ const MUTATIONS = [
     replace: 'throw error',
     tests: ['test/driver-gate.test.mjs'],
   },
+  {
+    id: 'command-not-started-fails-the-pr',
+    file: 'lib/driver/runs.ts',
+    find: 'if (!Number.isInteger(run.exitCode) && !run.signal && !run.timedOut) {',
+    replace: 'if (false) {',
+    tests: ['test/driver-runs.test.mjs'],
+  },
+  {
+    id: 'command-start-errors-never-stop',
+    file: 'lib/driver/runs.ts',
+    find: 'const MAX_START_ERRORS = 5',
+    replace: 'const MAX_START_ERRORS = Infinity',
+    tests: ['test/driver-runs.test.mjs'],
+  },
 ]
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))

@@ -121,6 +121,8 @@ export interface AgentResult<Report> {
   model?: string | null
   logError?: string | null
   previewConflict?: boolean
+  // The process never started, however long its start took.
+  notStarted?: boolean
   run?: string
   // What Claude Code reported, set when the run's own cost differs from it.
   reportedCost?: number
@@ -755,6 +757,8 @@ function launchBrief(context: RunsContext, pr: RunPr): void {
 
     return {
       ...reviewer,
+      // The writer did work even when the reviewer never started, so the brief uses its attempt.
+      notStarted: false,
       costUsd: (writer.costUsd ?? 0) + (reviewer.costUsd ?? 0),
       seconds: (writer.seconds ?? 0) + (reviewer.seconds ?? 0),
       awakeSeconds: (writer.awakeSeconds ?? 0) + (reviewer.awakeSeconds ?? 0),
@@ -1046,9 +1050,15 @@ function failed(context: RunsContext, pr: RunPr, role: BudgetRole, result: Agent
   const entry = context.ledger.prs[pr.id]
   transitions.runErred(entry, result.error ?? null)
 
-  // Runs that did no work (a stop, an outage, a quota wall) give their
-  // attempt back, a bounded number of times; every failure backs off.
-  const idle = result.stopped || result.transient || result.account || ((result.costUsd ?? 0) < 0.01 && (result.seconds ?? 0) < 60)
+  // Runs that did no work give their attempt back, a bounded number of
+  // times: a stop, an outage, a quota wall, or a process that never started,
+  // however long its start took. Every failure backs off.
+  const idle =
+    result.stopped ||
+    result.notStarted ||
+    result.transient ||
+    result.account ||
+    ((result.costUsd ?? 0) < 0.01 && (result.seconds ?? 0) < 60)
 
   if (idle) {
     transitions.refundAttempt(entry, role)
@@ -1539,9 +1549,27 @@ export function launchPreVerify(context: RunsContext, pr: RunPr, job: CommandsJo
       say(pr.id, 'on-done-error', { error: String(error).slice(0, 300) })
       transitions.jobThrew(entry, String(errorMessage(error)).slice(0, 1000))
       backOff(context, entry, {})
+
+      if (error instanceof CommandNotStarted && entry.backoff.failures >= MAX_START_ERRORS && runsCommands(entry)) {
+        transitions.escalateErrors(entry, { at: context.now(), run: context.lastEndedRun(pr.id), count: entry.backoff.failures })
+        say(pr.id, 'escalated', { reason: 'repeated errors' }, `repeated errors, needs you: ${(entry.lastError ?? '').slice(0, 100)}`)
+        return
+      }
+
       transitions.commandsEnded(entry, context.now())
     },
   )
+}
+
+// A command that never started is the driver's error: the PR has nothing to
+// fix. Only this error stops the PR after five in a row, because an outage of
+// GitHub or the network must never escalate it.
+class CommandNotStarted extends Error {}
+
+const MAX_START_ERRORS = 5
+
+function runsCommands(entry: RunEntry): boolean {
+  return entry.stage === 'pre-verify' && entry.status?.kind === 'running' && entry.status.code === 'commands'
 }
 
 // Every command runs at the claimed head: one that leaves tracked changes
@@ -1562,6 +1590,14 @@ async function runPreVerify(context: RunsContext, pr: RunPr, { sha, steps }: Com
 
     if (run.stopped) {
       return { stopped: true, results }
+    }
+
+    // The worktree stays as it is: commandsCleanup is still owed, so the
+    // next advance cleans it up as after any job that threw.
+    if (!Number.isInteger(run.exitCode) && !run.signal && !run.timedOut) {
+      const tail = run.tail.trim()
+
+      throw new CommandNotStarted(tail ? `${step.command} did not start: ${tail}` : `${step.command} did not start`)
     }
 
     const record = context.checks.commandResult(step, run, await worktree.inspectWorktree(manifest, pr), sha)
