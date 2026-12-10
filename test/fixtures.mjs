@@ -792,17 +792,25 @@ export function fakeTools(dir, rules = []) {
 // records a service's container and starts nothing. stop, kill and rm --force
 // signal the group of a run with --name. rm prints each name it removed, or
 // says there is no such container and exits 0, as Docker 20.10 to 29.0 do.
+// A service that stays survives rm, which writes Docker's error for it and
+// exits 1 once it has removed the other names. inspect answers by --format:
+// {{json .State}} with the state, which alone counts an inspection, {{.Id}}
+// with the hex sha256 of the name, {{json .HostConfig.NetworkMode}} with a
+// JSON string, container:<id> of the --network a service shares by default,
+// and {{json .Mounts}} with a service's mounts, [] by default. image inspect
+// answers {{.Id}}, {{json .Config.Labels}} and {{json .Config.Volumes}}.
 // The answers come from docker.json: the server version, null for a daemon
-// that does not answer, the images that exist with their labels, how each
-// service behaves, keyed by its rollout.service label, and how a held run
-// ends. With no daemon, every answer but a run without --detach, stop, kill,
-// build and the id of an image fails.
+// that does not answer, the images that exist with their labels and volumes,
+// how each service behaves, keyed by its rollout.service label, and how a
+// held run ends. With no daemon, every answer but a run without --detach,
+// stop, kill, build and the id of an image fails.
 // What the fake writes itself is one file per container under containers/:
 // <name>.pid of a running process, <name>.ready of its marker, and
 // <name>.json of a service or a seeded container, with its labels and how
 // often it was inspected. Every call is recorded like a fakeTools call.
 const FAKE_DOCKER = `#!/usr/bin/env node
 const { spawn } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
 const { constants } = require('node:os')
 const { join } = require('node:path')
@@ -1080,17 +1088,49 @@ function stateOf(name) {
   return { Status: 'running', Running: true, ExitCode: 0, Health: { Status: healthOf(service, record.inspections) } }
 }
 
+function idOf(name) {
+  return createHash('sha256').update(name).digest('hex')
+}
+
+function behaviourOf(name) {
+  return existsSync(recordFile(name)) ? serviceOf(readRecord(name).labels) : {}
+}
+
+// Docker shows the container whose network a service shares by its id.
+function networkModeOf(name) {
+  const { networkMode } = behaviourOf(name)
+
+  if (typeof networkMode === 'string') {
+    return networkMode
+  }
+
+  const network = (existsSync(recordFile(name)) ? readRecord(name).network : null) ?? 'default'
+
+  return network.startsWith('container:') ? 'container:' + idOf(network.slice('container:'.length)) : network
+}
+
+const INSPECT_FORMATS = {
+  '{{json .State}}': (name) => JSON.stringify(stateOf(name)),
+  '{{.Id}}': idOf,
+  '{{json .HostConfig.NetworkMode}}': (name) => JSON.stringify(networkModeOf(name)),
+  '{{json .Mounts}}': (name) => JSON.stringify(behaviourOf(name).mounts ?? []),
+}
+
 function inspect() {
   const name = rest[rest.length - 1]
+  const format = rest[rest.indexOf('--format') + 1]
 
   if (daemonDown()) {
     return
   }
 
-  if (known(name)) {
-    process.stdout.write(JSON.stringify(stateOf(name)) + '\\n')
-  } else {
+  if (!known(name)) {
     process.stderr.write('Error: No such object: ' + name + '\\n')
+    process.exitCode = 1
+  } else if (Object.hasOwn(INSPECT_FORMATS, format)) {
+    process.stdout.write(INSPECT_FORMATS[format](name) + '\\n')
+  } else {
+    process.stderr.write('fake docker: no fake for inspect --format ' + format + '\\n')
     process.exitCode = 1
   }
 }
@@ -1183,6 +1223,9 @@ function remove() {
       rmSync(pidFile(name), { force: true })
       rmSync(readyFile(name), { force: true })
       process.stdout.write(name + '\\n')
+    } else if (existsSync(recordFile(name)) && behaviourOf(name).stays) {
+      process.stderr.write('Error response from daemon: cannot remove container "/' + name + '": could not kill container: permission denied\\n')
+      process.exitCode = 1
     } else if (existsSync(recordFile(name))) {
       rmSync(recordFile(name), { force: true })
       process.stdout.write(name + '\\n')
@@ -1202,8 +1245,9 @@ function labelsOf(tag) {
 function inspectImage() {
   const tag = rest[rest.length - 1]
   const labels = rest.includes('{{json .Config.Labels}}')
+  const volumes = rest.includes('{{json .Config.Volumes}}')
 
-  if (labels && daemonDown()) {
+  if ((labels || volumes) && daemonDown()) {
     return
   }
 
@@ -1212,6 +1256,8 @@ function inspectImage() {
     process.exitCode = 1
   } else if (labels) {
     process.stdout.write(JSON.stringify(labelsOf(tag)) + '\\n')
+  } else if (volumes) {
+    process.stdout.write(JSON.stringify(state.volumes[tag] ?? null) + '\\n')
   } else {
     process.stdout.write('sha256:' + '0'.repeat(64) + '\\n')
   }
@@ -1247,13 +1293,16 @@ if (command === 'run') {
 // manifest.yaml in dir, the bin goes first on repo.pathPrepend. A fake claude
 // or command that runs inside must be a #!/bin/sh script in the bin, because
 // node is not on the PATH a container gets. `state` and setState are the
-// daemon's answers, { server, images, labels, services, held }:
+// daemon's answers, { server, images, labels, volumes, services, held }:
 // - labels maps an image to its labels, which image inspect prints as strings.
+// - volumes maps an image to its .Config.Volumes, null by default.
 // - services maps a service name to how its container behaves. health is
 //   healthy (the default), starting or unhealthy. healthyAfter k reads
 //   starting for the first k inspections, then healthy. exitCode n reads as
 //   ended with n. log is what docker logs prints. run { code, stderr } fails
-//   its docker run --detach.
+//   its docker run --detach. networkMode, a string, replaces the network mode
+//   inspect shows. mounts is what inspect shows as its .Mounts. stays: true
+//   keeps it through rm.
 // - held { code, stderr } ends every held run before its marker, as docker run
 //   does when it cannot create the container.
 // seed adds a container with labels, as a run of an earlier driver left it,
@@ -1264,7 +1313,7 @@ export function fakeDocker(dir, state = {}) {
   const records = join(bin, 'containers')
 
   function setState(next) {
-    const answers = { server: '27.3.1', images: [], labels: {}, services: {}, held: null, ...next }
+    const answers = { server: '27.3.1', images: [], labels: {}, volumes: {}, services: {}, held: null, ...next }
 
     writeFileSync(join(bin, 'docker.json'), JSON.stringify(answers))
   }

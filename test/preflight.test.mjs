@@ -14,9 +14,12 @@ import {
   catalogCheck,
   claudeWrapperWarning,
   imageToolCheck,
+  memorySum,
   originCheck,
   pnpmPinWarning,
   runtimeCheck,
+  SERVICE_PROBES,
+  servicesVerdict,
   sshHostname,
   storedLoginCheck,
   userSettingsCheck,
@@ -956,4 +959,147 @@ test('BOUNDARY_SCRIPT: valid sh without set -e that names every container probe 
 
   assert.doesNotMatch(BOUNDARY_SCRIPT, /set -e/)
   assert.match(BOUNDARY_SCRIPT, /^echo probes-done$/m)
+})
+
+test('BOUNDARY_SCRIPT: the services-held block comes first, and prints only with an 11th word', () => {
+  const lines = BOUNDARY_SCRIPT.split('\n')
+  const block = lines.slice(0, lines.indexOf('object="${10}"')).join('\n')
+  const dir = mkdtempSync(join(tmpdir(), 'rollout-held-'))
+  const marker = join(dir, 'services-ready')
+  const words = (eleventh) => ['-c', block, 'sh', ...Array.from({ length: 10 }, (_, i) => `word-${i + 1}`), eleventh]
+
+  try {
+    execFileSync('sh', ['-n', '-c', BOUNDARY_SCRIPT])
+    assert.equal(lines[0], 'if [ -n "${11}" ]; then')
+    assert.ok(BOUNDARY_SCRIPT.indexOf('probe services-held') < BOUNDARY_SCRIPT.indexOf('write_fails skill-readonly'))
+    assert.equal(execFileSync('sh', words(''), { encoding: 'utf8' }), '')
+    assert.equal(execFileSync('sh', words(marker), { encoding: 'utf8' }), `probe services-held fail no marker at ${marker}\n`)
+
+    writeFileSync(marker, '')
+    assert.equal(execFileSync('sh', words(marker), { encoding: 'utf8' }), 'probe services-held ok\n')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('memorySum: sizes add up as Docker reads them, binary, in the largest unit that divides the sum', () => {
+  assert.equal(memorySum(['4g', '1g']), '5g')
+  assert.equal(memorySum(['4g', '512m']), '4608m')
+  assert.equal(memorySum(['512m', '512m']), '1g')
+  assert.equal(memorySum(['4G', '512M']), '4608m')
+  assert.equal(memorySum(['1g', '1k']), '1048577k')
+  assert.equal(memorySum(['4g', '1g'], 2), '10g')
+  assert.equal(memorySum(['4g', '512m', '1g'], 2), '11g')
+})
+
+const PROOF = { name: 'rollout-demo-preflight-0a1b2c3d-boundary', id: 'f'.repeat(64) }
+const DATA = '/var/lib/postgresql/data'
+
+function serviceFact(name, changes = {}) {
+  return {
+    name,
+    status: 'healthy',
+    networkMode: `container:${PROOF.id}`,
+    mounts: [{ Type: 'volume', Name: `${name}-data`, Destination: DATA }],
+    volumes: { [DATA]: {} },
+    ...changes,
+  }
+}
+
+// What the host read from a proof where every service probe passed.
+function servicesReport(changes = {}) {
+  return {
+    stdout: `probe services-held ok\n${probeOutput()}`,
+    container: PROOF,
+    services: [serviceFact('postgres'), serviceFact('cache', { mounts: [], volumes: null })],
+    leftover: { ids: [], error: null },
+    ...changes,
+  }
+}
+
+function serviceProblems(changes) {
+  return servicesVerdict(servicesReport(changes)).problems
+}
+
+test('servicesVerdict: a report where everything passed gives one ok line per probe, in order', () => {
+  assert.deepEqual(
+    SERVICE_PROBES.map((probe) => probe.name),
+    ['services-healthy', 'services-held', 'services-network', 'services-gone'],
+  )
+
+  assert.deepEqual(servicesVerdict(servicesReport()), {
+    lines: SERVICE_PROBES.map((probe) => `ok   boundary: ${probe.text}`),
+    problems: [],
+  })
+})
+
+test('servicesVerdict: each probe that fails alone gives one problem with its detail', () => {
+  const healthy = SERVICE_PROBES[0].text
+  const { lines } = servicesVerdict(servicesReport({ services: [serviceFact('postgres', { status: 'unhealthy' })] }))
+
+  assert.equal(lines.filter((line) => line.startsWith('FAIL ')).length, 1)
+  assert.equal(lines[0], `FAIL boundary: ${healthy} (postgres reads unhealthy)`)
+  assert.deepEqual(serviceProblems({ services: [serviceFact('postgres', { status: null })] }), [
+    'boundary probe services-healthy: postgres reads unknown',
+  ])
+
+  assert.deepEqual(serviceProblems({ stdout: `probe services-held fail no marker at /run/rollout/services-ready\n${probeOutput()}` }), [
+    'boundary probe services-held: no marker at /run/rollout/services-ready',
+  ])
+
+  assert.deepEqual(serviceProblems({ stdout: probeOutput() }), ['boundary probe services-held: never reported'])
+  assert.deepEqual(serviceProblems({ leftover: { ids: ['0123abcd', '4567ef01'], error: null } }), [
+    'boundary probe services-gone: left 0123abcd 4567ef01',
+  ])
+
+  assert.deepEqual(serviceProblems({ leftover: { ids: [], error: 'Cannot connect to the Docker daemon\nmore' } }), [
+    'boundary probe services-gone: docker ps failed: Cannot connect to the Docker daemon',
+  ])
+})
+
+test('servicesVerdict: services-network wants the proof container by id or name, and no mount but an image volume', () => {
+  const network = (fact, container = PROOF) => serviceProblems({ container, services: [serviceFact('postgres', fact)] })
+
+  assert.deepEqual(network({ networkMode: `container:${PROOF.name}` }), [])
+  assert.deepEqual(network({ networkMode: `container:${PROOF.name}` }, { name: PROOF.name, id: null }), [])
+  assert.deepEqual(network({}, { name: PROOF.name, id: null }), [
+    `boundary probe services-network: postgres has network mode container:${PROOF.id}`,
+  ])
+
+  assert.deepEqual(network({ networkMode: 'bridge' }), ['boundary probe services-network: postgres has network mode bridge'])
+  assert.deepEqual(network({ networkMode: null }), ['boundary probe services-network: postgres has network mode unknown'])
+  assert.deepEqual(network({ mounts: [{ Type: 'bind', Source: '/srv', Destination: DATA }] }), [
+    `boundary probe services-network: postgres mounts ${DATA} (bind)`,
+  ])
+
+  assert.deepEqual(network({ mounts: [{ Type: 'volume', Name: 'other', Destination: '/srv' }] }), [
+    'boundary probe services-network: postgres mounts /srv (volume)',
+  ])
+
+  assert.deepEqual(network({ mounts: null }), ['boundary probe services-network: postgres: mounts unreadable'])
+  assert.deepEqual(network({ volumes: null }), ['boundary probe services-network: postgres: mounts unreadable'])
+  assert.deepEqual(network({ mounts: [], volumes: null }), [])
+})
+
+test('servicesVerdict: several failures of one probe are joined with a comma', () => {
+  const services = [
+    serviceFact('postgres', { networkMode: 'host', mounts: [{ Type: 'tmpfs', Source: '', Destination: '/tmp' }] }),
+    serviceFact('cache', { status: 'running', networkMode: 'bridge' }),
+  ]
+
+  assert.deepEqual(serviceProblems({ services }), [
+    'boundary probe services-healthy: cache reads running',
+    'boundary probe services-network: postgres has network mode host, postgres mounts /tmp (tmpfs), cache has network mode bridge',
+  ])
+})
+
+test('servicesVerdict: a container that never reached its probes gets the services-gone line alone', () => {
+  const unread = [serviceFact('postgres', { status: null, networkMode: null, mounts: null, volumes: null })]
+  const report = servicesReport({ stdout: '', container: { name: PROOF.name, id: null }, services: unread })
+
+  assert.deepEqual(servicesVerdict(report), { lines: ['ok   boundary: no service container is left after the proof'], problems: [] })
+  assert.deepEqual(servicesVerdict({ ...report, leftover: { ids: ['0123abcd'], error: null } }), {
+    lines: ['FAIL boundary: no service container is left after the proof (left 0123abcd)'],
+    problems: ['boundary probe services-gone: left 0123abcd'],
+  })
 })
