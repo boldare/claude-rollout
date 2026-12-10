@@ -62,6 +62,23 @@ test('runAgent: a missing claude binary fails the run instead of throwing, and r
   assert.deepEqual(recorded, [])
 })
 
+test('runAgent: a run whose process never started says so, however long its start took', async () => {
+  const manifest = loadManifest(makeRollout())
+  const start = Date.parse('2026-01-01T00:00:00Z')
+  let readings = 0
+
+  manifest.claudeBin = join(manifest.dir, 'no-such-claude')
+
+  // The start, then 90 seconds later on every reading after it.
+  const clock = () => (readings++ === 0 ? start : start + 90_000)
+  const result = await run(manifest, 'A1-01-not-started', { clock })
+
+  assert.equal(result.ok, false)
+  assert.match(result.error, /ENOENT/)
+  assert.equal(result.seconds, 90)
+  assert.equal(result.notStarted, true)
+})
+
 const TRANSIENT_KINDS = ['rate_limit', 'overloaded', 'server_error']
 const ACCOUNT_KINDS = ['billing_error', 'account_on_hold', 'authentication_failed']
 
@@ -357,6 +374,16 @@ test('runAgent: a run killed by a signal names the signal', async () => {
   assert.equal(result.ok, false)
   assert.equal(result.error, 'killed by SIGKILL')
   assert.equal(result.transient, false)
+})
+
+test('runAgent: a run that started and was killed by a signal did start', async () => {
+  const manifest = loadManifest(makeRollout())
+
+  fakeClaude(manifest, 'kill -9 $$')
+
+  const result = await run(manifest, 'A1-01-started')
+
+  assert.deepEqual([result.ok, result.notStarted], [false, false])
 })
 
 test('runAgent: stderr from before a timeout still classifies the run', async (context) => {
