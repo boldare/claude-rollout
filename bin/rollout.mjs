@@ -9,7 +9,8 @@
 //   rollout.mjs retry     <id> [--dir D]
 //   rollout.mjs hold | release <id>... | --all [--dir D]
 //   rollout.mjs stop      [--dir D]   (stops the driver; agents resume on the next run)
-//   rollout.mjs clean     [--dir D]   (removes the mirror of a rollout whose driver is not running)
+//   rollout.mjs clean     [--dir D]   (removes the mirror of a rollout whose driver is not running,
+//                                     and under sandbox.runtime docker the service containers runs left behind)
 //   rollout.mjs preflight [--dir D] [--live]
 //   rollout.mjs sandbox   build [--dir D]   (builds the agents' image for sandbox.runtime docker)
 //   rollout.mjs ui        [--root ROOT] [--port N] [--no-open] [--read-only]
@@ -49,7 +50,7 @@ import {
   versionWarning,
 } from '../lib/preflight.mjs'
 import { probeTools } from '../lib/managers.ts'
-import { buildImage, runtimeLine, runtimeSummary } from '../lib/sandbox.mjs'
+import { buildImage, runtimeLine, runtimeSummary, sweepServices } from '../lib/sandbox.mjs'
 import { removeMirror } from '../lib/worktree.mjs'
 import { startServer } from '../lib/server.mjs'
 import { rolloutRoot } from '../lib/rollouts.mjs'
@@ -910,9 +911,22 @@ async function main() {
         process.exit(1)
       }
 
-      const removed = await removeMirror(manifest)
+      const lines = (await removeMirror(manifest)).map((path) => `removed ${path}`)
+      let swept
 
-      console.log(removed.length > 0 ? removed.map((path) => `removed ${path}`).join('\n') : 'nothing to remove')
+      try {
+        swept = await sweepServices(manifest)
+      } catch (error) {
+        if (lines.length > 0) {
+          console.log(lines.join('\n'))
+        }
+
+        console.error(`could not remove the service containers: ${error.message}`)
+        process.exit(1)
+      }
+
+      lines.push(...swept.map((id) => `removed container ${id}`))
+      console.log(lines.length > 0 ? lines.join('\n') : 'nothing to remove')
       break
     }
 

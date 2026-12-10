@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateRawSync } from 'node:zlib'
@@ -687,9 +687,10 @@ export function postgresService() {
 }
 
 // A rollout under the Docker runtime with these services. ANTHROPIC_API_KEY in passEnv lets it load with no
-// token file, and the pinned image keeps a test from asking the machine's claude for a version.
-export function servicesRollout(services = { postgres: postgresService() }, sandbox = {}) {
-  const dir = makeRollout()
+// token file, and the pinned image keeps a test from asking the machine's claude for a version. `rollout`
+// changes what makeRollout writes.
+export function servicesRollout(services = { postgres: postgresService() }, sandbox = {}, rollout = {}) {
+  const dir = makeRollout(rollout)
   const file = join(dir, 'manifest.yaml')
   const raw = parse(readFileSync(file, 'utf8'))
   const repo = { ...raw.repo, agentToken: join(dir, 'agent-token') }
@@ -785,15 +786,24 @@ export function fakeTools(dir, rules = []) {
 // The docker client of the Docker runtime, without a daemon. run starts the
 // argv after the image as a local process in its own group, in the -w
 // directory and with the environment the entrypoint would give it. With
-// --entrypoint X the argv is X and the words after the image. stop, kill and
-// rm --force signal the group of a run with --name. rm prints the name it
-// removed, or says there is no such container and exits 0, as Docker 20.10
-// to 29.0 do. version, rm and image inspect answer from docker.json: the
-// server version, null for a daemon that does not answer, and the images
-// that exist. Every call is recorded like a fakeTools call.
+// --entrypoint X the argv is X and the words after the image. A run with
+// -e ROLLOUT_HOLD=n holds its argv, as the entrypoint does, until exec touches
+// the services' marker, and exits 70 after n seconds without it. run --detach
+// records a service's container and starts nothing. stop, kill and rm --force
+// signal the group of a run with --name. rm prints each name it removed, or
+// says there is no such container and exits 0, as Docker 20.10 to 29.0 do.
+// The answers come from docker.json: the server version, null for a daemon
+// that does not answer, the images that exist with their labels, how each
+// service behaves, keyed by its rollout.service label, and how a held run
+// ends. With no daemon, every answer but a run without --detach, stop, kill,
+// build and the id of an image fails.
+// What the fake writes itself is one file per container under containers/:
+// <name>.pid of a running process, <name>.ready of its marker, and
+// <name>.json of a service or a seeded container, with its labels and how
+// often it was inspected. Every call is recorded like a fakeTools call.
 const FAKE_DOCKER = `#!/usr/bin/env node
 const { spawn } = require('node:child_process')
-const { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
+const { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
 const { constants } = require('node:os')
 const { join } = require('node:path')
 
@@ -811,7 +821,18 @@ const VALUE_FLAGS = [
   '--pull',
   '--entrypoint',
   '--network',
+  '--label',
+  '--health-cmd',
+  '--health-interval',
+  '--health-timeout',
+  '--health-retries',
 ]
+
+const MARKER = '/run/rollout/services-ready'
+
+// The entrypoint's hold, run as sh -c HOLD hold <marker> <seconds> <argv>. It execs the argv, so the pid stays the group's.
+const HOLD =
+  'ready=$1 seconds=$2; shift 2; deadline=$(($(date +%s) + seconds)); while [ ! -e "$ready" ]; do if [ "$(date +%s)" -gt "$deadline" ]; then echo "entrypoint: the services were not ready after $seconds s" >&2; exit 70; fi; sleep 0.1; done; exec "$@"'
 
 const containers = join(__dirname, 'containers')
 const state = JSON.parse(readFileSync(join(__dirname, 'docker.json'), 'utf8'))
@@ -821,6 +842,42 @@ appendFileSync(join(__dirname, 'calls.jsonl'), JSON.stringify({ tool: 'docker', 
 
 function pidFile(name) {
   return join(containers, name + '.pid')
+}
+
+function readyFile(name) {
+  return join(containers, name + '.ready')
+}
+
+function recordFile(name) {
+  return join(containers, name + '.json')
+}
+
+function readRecord(name) {
+  return JSON.parse(readFileSync(recordFile(name), 'utf8'))
+}
+
+function known(name) {
+  return existsSync(pidFile(name)) || existsSync(recordFile(name))
+}
+
+function noSuchContainer(name) {
+  process.stderr.write('Error response from daemon: No such container: ' + name + '\\n')
+}
+
+// Writes the error of a daemon that does not answer, if it does not.
+function daemonDown() {
+  if (state.server !== null) {
+    return false
+  }
+
+  process.stderr.write('Cannot connect to the Docker daemon\\n')
+  process.exitCode = 1
+
+  return true
+}
+
+function serviceOf(labels) {
+  return state.services[labels['rollout.service']] ?? {}
 }
 
 function containerPid(name) {
@@ -843,13 +900,14 @@ function signalGroup(pid, signal) {
 }
 
 function parseRun(words) {
-  const container = { name: null, entrypoint: null, volumes: [], env: [], workdir: process.cwd() }
+  const container = { name: null, entrypoint: null, volumes: [], env: [], labels: {}, network: null, detach: false, workdir: process.cwd() }
   let i = 0
 
   while (i < words.length && words[i].startsWith('-')) {
     const flag = words[i]
 
     if (!VALUE_FLAGS.includes(flag)) {
+      container.detach = container.detach || flag === '--detach'
       i += 1
       continue
     }
@@ -866,6 +924,10 @@ function parseRun(words) {
       container.env.push(value)
     } else if (flag === '-w') {
       container.workdir = value
+    } else if (flag === '--label') {
+      container.labels[value.slice(0, value.indexOf('='))] = value.slice(value.indexOf('=') + 1)
+    } else if (flag === '--network') {
+      container.network = value
     }
 
     i += 2
@@ -906,9 +968,33 @@ function childEnv(container) {
   return env
 }
 
-function run() {
-  const container = parseRun(rest)
-  const [program, ...args] = container.argv
+// The seconds of -e ROLLOUT_HOLD=n, or null.
+function holdOf(container) {
+  const entry = container.env.find((item) => item.startsWith('ROLLOUT_HOLD='))
+
+  return entry === undefined ? null : entry.slice('ROLLOUT_HOLD='.length)
+}
+
+function argvOf(container) {
+  const hold = holdOf(container)
+
+  if (hold === null) {
+    return container.argv
+  }
+
+  return ['sh', '-c', HOLD, 'hold', readyFile(container.name), hold, ...container.argv]
+}
+
+function runProcess(container) {
+  // As docker run does when it cannot create the container: nothing starts.
+  if (holdOf(container) !== null && state.held) {
+    process.stderr.write(state.held.stderr ?? '')
+    process.exitCode = state.held.code
+
+    return
+  }
+
+  const [program, ...args] = argvOf(container)
   const child = spawn(program, args, { cwd: container.workdir, env: childEnv(container), stdio: 'inherit', detached: true })
 
   mkdirSync(containers, { recursive: true })
@@ -928,10 +1014,134 @@ function run() {
 
     if (container.name) {
       rmSync(pidFile(container.name), { force: true })
+      rmSync(readyFile(container.name), { force: true })
     }
 
     process.exit(code ?? 128 + constants.signals[signal])
   })
+}
+
+// A service's container runs nothing. inspect, logs and rm answer for it from its record.
+function runService(container) {
+  const service = serviceOf(container.labels)
+
+  if (daemonDown()) {
+    return
+  }
+
+  if (service.run) {
+    process.stderr.write(service.run.stderr ?? '')
+    process.exitCode = service.run.code
+
+    return
+  }
+
+  const record = { name: container.name, labels: container.labels, network: container.network, inspections: 0 }
+
+  mkdirSync(containers, { recursive: true })
+  writeFileSync(recordFile(container.name), JSON.stringify(record))
+  process.stdout.write(container.name + '\\n')
+}
+
+function run() {
+  const container = parseRun(rest)
+
+  if (container.detach) {
+    runService(container)
+  } else {
+    runProcess(container)
+  }
+}
+
+function healthOf(service, inspections) {
+  if (service.healthyAfter === undefined) {
+    return service.health ?? 'healthy'
+  }
+
+  return inspections > service.healthyAfter ? 'healthy' : 'starting'
+}
+
+// Each inspect of a service counts, so it can get healthy after a number of them.
+function stateOf(name) {
+  if (existsSync(pidFile(name))) {
+    return { Status: 'running', Running: true, ExitCode: 0 }
+  }
+
+  const record = readRecord(name)
+  const service = serviceOf(record.labels)
+
+  record.inspections += 1
+  writeFileSync(recordFile(name), JSON.stringify(record))
+
+  if (service.exitCode !== undefined) {
+    return { Status: 'exited', Running: false, ExitCode: service.exitCode }
+  }
+
+  return { Status: 'running', Running: true, ExitCode: 0, Health: { Status: healthOf(service, record.inspections) } }
+}
+
+function inspect() {
+  const name = rest[rest.length - 1]
+
+  if (daemonDown()) {
+    return
+  }
+
+  if (known(name)) {
+    process.stdout.write(JSON.stringify(stateOf(name)) + '\\n')
+  } else {
+    process.stderr.write('Error: No such object: ' + name + '\\n')
+    process.exitCode = 1
+  }
+}
+
+function exec() {
+  const [name, ...words] = rest
+
+  if (daemonDown()) {
+    return
+  }
+
+  if (words.join(' ') !== 'touch ' + MARKER) {
+    process.stderr.write('fake docker: no fake for exec ' + words.join(' ') + '\\n')
+    process.exitCode = 1
+  } else if (existsSync(pidFile(name))) {
+    writeFileSync(readyFile(name), '')
+  } else {
+    noSuchContainer(name)
+    process.exitCode = 1
+  }
+}
+
+function logs() {
+  const name = rest[rest.length - 1]
+
+  if (daemonDown()) {
+    return
+  }
+
+  if (existsSync(recordFile(name))) {
+    process.stdout.write(serviceOf(readRecord(name).labels).log ?? '')
+  } else {
+    noSuchContainer(name)
+    process.exitCode = 1
+  }
+}
+
+// Only a label filter, and names where Docker prints ids.
+function ps() {
+  const [, key, value] = rest[rest.indexOf('--filter') + 1].match(/^label=([^=]+)=(.*)$/)
+
+  if (daemonDown()) {
+    return
+  }
+
+  const records = existsSync(containers) ? readdirSync(containers).filter((file) => file.endsWith('.json')) : []
+  const names = records.map((file) => file.slice(0, -'.json'.length)).sort()
+
+  for (const name of names.filter((item) => readRecord(item).labels[key] === value)) {
+    process.stdout.write(name + '\\n')
+  }
 }
 
 function stop() {
@@ -957,36 +1167,53 @@ function kill() {
 }
 
 function version() {
-  if (state.server === null) {
-    process.stderr.write('Cannot connect to the Docker daemon\\n')
-    process.exitCode = 1
-  } else {
+  if (!daemonDown()) {
     process.stdout.write(state.server + '\\n')
   }
 }
 
 function remove() {
-  const name = rest[rest.length - 1]
-
-  if (state.server === null) {
-    version()
-  } else if (existsSync(pidFile(name))) {
-    signalGroup(Number(readFileSync(pidFile(name), 'utf8')), 'SIGKILL')
-    rmSync(pidFile(name), { force: true })
-    process.stdout.write(name + '\\n')
-  } else {
-    process.stderr.write('Error response from daemon: No such container: ' + name + '\\n')
+  if (daemonDown()) {
+    return
   }
+
+  for (const name of rest.filter((word) => !word.startsWith('-'))) {
+    if (existsSync(pidFile(name))) {
+      signalGroup(Number(readFileSync(pidFile(name), 'utf8')), 'SIGKILL')
+      rmSync(pidFile(name), { force: true })
+      rmSync(readyFile(name), { force: true })
+      process.stdout.write(name + '\\n')
+    } else if (existsSync(recordFile(name))) {
+      rmSync(recordFile(name), { force: true })
+      process.stdout.write(name + '\\n')
+    } else {
+      noSuchContainer(name)
+    }
+  }
+}
+
+// Label values are strings in Docker, and an image without labels has null.
+function labelsOf(tag) {
+  const labels = state.labels[tag]
+
+  return labels ? Object.fromEntries(Object.entries(labels).map(([key, value]) => [key, String(value)])) : null
 }
 
 function inspectImage() {
   const tag = rest[rest.length - 1]
+  const labels = rest.includes('{{json .Config.Labels}}')
 
-  if (state.images.includes(tag)) {
-    process.stdout.write('sha256:' + '0'.repeat(64) + '\\n')
-  } else {
+  if (labels && daemonDown()) {
+    return
+  }
+
+  if (!state.images.includes(tag)) {
     process.stderr.write('Error: No such image: ' + tag + '\\n')
     process.exitCode = 1
+  } else if (labels) {
+    process.stdout.write(JSON.stringify(labelsOf(tag)) + '\\n')
+  } else {
+    process.stdout.write('sha256:' + '0'.repeat(64) + '\\n')
   }
 }
 
@@ -996,6 +1223,14 @@ if (command === 'run') {
   version()
 } else if (command === 'image' && rest[0] === 'inspect') {
   inspectImage()
+} else if (command === 'inspect') {
+  inspect()
+} else if (command === 'exec') {
+  exec()
+} else if (command === 'logs') {
+  logs()
+} else if (command === 'ps') {
+  ps()
 } else if (command === 'stop') {
   stop()
 } else if (command === 'kill') {
@@ -1012,13 +1247,39 @@ if (command === 'run') {
 // manifest.yaml in dir, the bin goes first on repo.pathPrepend. A fake claude
 // or command that runs inside must be a #!/bin/sh script in the bin, because
 // node is not on the PATH a container gets. `state` and setState are the
-// daemon's answers, { server, images }.
+// daemon's answers, { server, images, labels, services, held }:
+// - labels maps an image to its labels, which image inspect prints as strings.
+// - services maps a service name to how its container behaves. health is
+//   healthy (the default), starting or unhealthy. healthyAfter k reads
+//   starting for the first k inspections, then healthy. exitCode n reads as
+//   ended with n. log is what docker logs prints. run { code, stderr } fails
+//   its docker run --detach.
+// - held { code, stderr } ends every held run before its marker, as docker run
+//   does when it cannot create the container.
+// seed adds a container with labels, as a run of an earlier driver left it,
+// and containers lists the names of every container the fake knows.
 export function fakeDocker(dir, state = {}) {
   const bin = join(dir, 'fake-bin')
   const file = join(dir, 'manifest.yaml')
+  const records = join(bin, 'containers')
 
   function setState(next) {
-    writeFileSync(join(bin, 'docker.json'), JSON.stringify({ server: '27.3.1', images: [], ...next }))
+    const answers = { server: '27.3.1', images: [], labels: {}, services: {}, held: null, ...next }
+
+    writeFileSync(join(bin, 'docker.json'), JSON.stringify(answers))
+  }
+
+  function seed(name, labels) {
+    mkdirSync(records, { recursive: true })
+    writeFileSync(join(records, `${name}.json`), JSON.stringify({ name, labels, network: null, inspections: 0 }))
+  }
+
+  // A marker alone is no container.
+  function containers() {
+    const files = existsSync(records) ? readdirSync(records) : []
+    const names = files.filter((name) => /\.(pid|json)$/.test(name)).map((name) => name.replace(/\.(pid|json)$/, ''))
+
+    return [...new Set(names)].sort()
   }
 
   mkdirSync(bin, { recursive: true })
@@ -1029,7 +1290,7 @@ export function fakeDocker(dir, state = {}) {
     prependBin(file, bin)
   }
 
-  return { bin, calls: () => readCalls(bin), setState }
+  return { bin, calls: () => readCalls(bin), setState, seed, containers }
 }
 
 // Puts bin first on repo.pathPrepend of the manifest file, once, and returns

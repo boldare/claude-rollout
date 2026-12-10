@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
-import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse, stringify } from 'yaml'
@@ -26,9 +27,31 @@ import {
   runtimeLine,
   runtimeSummary,
 } from '../lib/sandbox.mjs'
+import {
+  ENTRYPOINT_LABEL,
+  ENTRYPOINT_VERSION,
+  holdSeconds,
+  READY_MARKER,
+  rebuildReason,
+  serviceArgs,
+  serviceContainer,
+  servicesFor,
+  stateArgs,
+} from '../lib/services.ts'
 import { runAgent, stopAllAgents } from '../lib/spawn.mjs'
 import { mirrorPath } from '../lib/worktree.mjs'
-import { alive, fakeDocker, gonePid, groupChild, jsonLines, makeRollout, readEnvFile, waitFor, withProcessEnv } from './fixtures.mjs'
+import {
+  alive,
+  fakeDocker,
+  gonePid,
+  groupChild,
+  jsonLines,
+  makeRollout,
+  postgresService,
+  readEnvFile,
+  waitFor,
+  withProcessEnv,
+} from './fixtures.mjs'
 
 const BIN = fileURLToPath(new URL('../bin/rollout.mjs', import.meta.url))
 const IMAGE = 'rollout-agent:test'
@@ -1270,6 +1293,452 @@ test('runAgent under Docker records the container by the --name of its docker ru
 
   assert.deepEqual(values(run.args, '--name'), ['rollout-demo-A1-06-implement'])
   assert.deepEqual(recorded, [{ container: 'rollout-demo-A1-06-implement' }])
+})
+
+const LABELLED = { [ENTRYPOINT_LABEL]: String(ENTRYPOINT_VERSION) }
+const STARTING_LOG = 'LOG:  database system is starting up\n'
+
+// A rollout under Docker whose runs get these services, on an image of its
+// own that carries the entrypoint's label: a driver reads the label once per
+// image, so a test that counts the reads or drops the label needs its own tag.
+// `state` adds to the fake daemon's answers.
+function servicesDocker(tag, services = { postgres: postgresService() }, state = {}) {
+  const image = `rollout-agent:${tag}`
+  const setup = dockerRollout({ image, services })
+
+  setup.docker.setState({ images: [image], labels: { [image]: LABELLED }, ...state })
+
+  return { ...setup, image }
+}
+
+// One service of the example, which the fake daemon answers for with `behaviour`.
+function postgresDocker(tag, entry, behaviour) {
+  return servicesDocker(tag, { postgres: { ...postgresService(), ...entry } }, { services: { postgres: behaviour } })
+}
+
+function labelReads(docker) {
+  return dockerCalls(docker).filter((args) => args[0] === 'image' && args.includes('{{json .Config.Labels}}')).length
+}
+
+// Every docker call but the label's image inspect, which a run makes once per image.
+function runtimeCalls(docker) {
+  return dockerCalls(docker).filter((args) => args[0] !== 'image')
+}
+
+function commandStart(manifest, pr, clone, role, run, script = 'exit 0') {
+  return dockerRuntime(manifest).start({
+    command: 'sh',
+    args: ['-c', script],
+    cwd: clone,
+    env: {},
+    role,
+    pr,
+    run,
+    stdin: 'ignore',
+    group: true,
+  })
+}
+
+// The run container's name and its service's, from the first docker run of the log.
+function runNames(docker, service = 'postgres') {
+  const name = values(runs(docker)[0].args, '--name')[0]
+
+  return { name, service: serviceContainer(name, service) }
+}
+
+// What each call does. Inspections of one container in a row read as one step.
+function callSteps(calls, name) {
+  const steps = calls.map((args) => {
+    if (args[0] === 'run') {
+      return args[1] === '--detach' ? 'run --detach' : 'run'
+    }
+
+    if (args[0] === 'inspect') {
+      return args.at(-1) === name ? 'inspect run' : 'inspect service'
+    }
+
+    return args[0] === 'rm' ? args.slice(0, 3).join(' ') : args[0]
+  })
+
+  return steps.filter((step, i) => step !== steps[i - 1])
+}
+
+test('services: a command waits for its healthy service, runs, and the service is gone by the time runCommand resolves', async () => {
+  const { docker, manifest, pr, clone } = servicesDocker('one-service')
+  const { seconds, ...result } = await runCommand(manifest, pr, { command: 'echo ran; exit 3', cwd: clone })
+  const calls = runtimeCalls(docker)
+  const { name, service } = runNames(docker)
+  const services = servicesFor(manifest, 'gate')
+  const run = calls.findIndex((args) => args[0] === 'run')
+  const variables = values(calls[run], '-e')
+  const passed = variables.find((variable) => variable.startsWith('ROLLOUT_ENV=')).slice('ROLLOUT_ENV='.length)
+
+  assert.deepEqual(result, { exitCode: 3, signal: null, timedOut: false, stopped: false, tail: 'ran\n' })
+  assert.ok(Number.isInteger(seconds))
+
+  // The client of docker run starts slower than an inspect, which may reach the log first and fail, as it does
+  // before the container exists.
+  assert.ok(
+    calls.slice(0, run).every((args) => args.join(' ') === stateArgs(name).join(' ')),
+    JSON.stringify(calls),
+  )
+
+  assert.deepEqual(callSteps(calls.slice(run), name), [
+    'run',
+    'inspect run',
+    'run --detach',
+    'inspect service',
+    'exec',
+    'rm --force --volumes',
+  ])
+
+  assert.equal(variables[variables.indexOf(`ROLLOUT_ENV=${passed}`) + 1], `ROLLOUT_HOLD=${holdSeconds(services)}`)
+  assert.equal(passed.split(' ').includes('ROLLOUT_HOLD'), false)
+  assert.equal(variables.includes('ROLLOUT_HOLD'), false)
+  assert.deepEqual(
+    calls.filter((args) => args[1] === '--detach'),
+    [serviceArgs(manifest, name, services[0])],
+  )
+
+  assert.deepEqual(
+    calls.filter((args) => args[0] === 'exec'),
+    [['exec', name, 'touch', READY_MARKER]],
+  )
+
+  assert.deepEqual(calls.at(-1), ['rm', '--force', '--volumes', service])
+  assert.deepEqual(docker.containers(), [])
+})
+
+test('services: two services start in the order of the manifest, the second once the first reads healthy', async () => {
+  const services = { postgres: postgresService(), cache: { ...postgresService(), startSeconds: 20 } }
+  const { docker, manifest, pr, clone } = servicesDocker('two-services', services, { services: { postgres: { healthyAfter: 2 } } })
+  const result = await runCommand(manifest, pr, { command: 'exit 0', cwd: clone })
+  const calls = runtimeCalls(docker)
+  const { name, service: first } = runNames(docker)
+  const second = serviceContainer(name, 'cache')
+  const secondRun = calls.findIndex((args) => args[1] === '--detach' && values(args, '--name')[0] === second)
+  const before = calls.slice(0, secondRun)
+
+  assert.equal(result.exitCode, 0)
+  assert.ok(values(runs(docker)[0].args, '-e').includes('ROLLOUT_HOLD=110'))
+
+  assert.deepEqual(
+    calls.filter((args) => args[1] === '--detach'),
+    servicesFor(manifest, 'gate').map((service) => serviceArgs(manifest, name, service)),
+  )
+
+  assert.equal(before.filter((args) => args[0] === 'inspect' && args.at(-1) === first).length, 3)
+  assert.equal(before.filter((args) => args.at(-1) === second).length, 0)
+  assert.deepEqual(calls.at(-1), ['rm', '--force', '--volumes', first, second])
+  assert.deepEqual(docker.containers(), [])
+})
+
+test('services: a service that never gets healthy fails the command as not started, with its log, and both containers go', async () => {
+  const { docker, manifest, pr, clone } = postgresDocker('never-healthy', { startSeconds: 1 }, { health: 'starting', log: STARTING_LOG })
+  const { seconds, tail, ...result } = await runCommand(manifest, pr, { command: 'echo never', cwd: clone })
+  const { name, service } = runNames(docker)
+
+  assert.deepEqual(result, { exitCode: null, signal: null, timedOut: false, stopped: false })
+  assert.equal(tail, `service postgres was not healthy after 1 s: ${STARTING_LOG.trim()}`)
+  assert.ok(seconds >= 1)
+  assert.ok(removals(docker).some((call) => call.args.join(' ') === `rm --force ${name}`))
+  assert.deepEqual(removals(docker).at(-1).args, ['rm', '--force', '--volumes', service])
+  assert.deepEqual(docker.containers(), [])
+})
+
+test('services: an agent whose service never gets healthy did not start, and its seconds come from the clock', async () => {
+  const { dir, docker, manifest } = postgresDocker('never-healthy-agent', { startSeconds: 1 }, { health: 'starting', log: STARTING_LOG })
+  const ran = join(dir, 'claude-ran')
+  const start = Date.now()
+  let readings = 0
+
+  fakeClaude(docker, `touch '${ran}'`)
+
+  // The start, then 90 seconds later on every reading after it.
+  const clock = () => (readings++ === 0 ? start : start + 90_000)
+  const result = await runAgent(
+    manifest,
+    manifest.all[0],
+    {
+      role: 'implement',
+      prompt: 'unused',
+      effort: 'high',
+      sessionId: '00000000-0000-4000-8000-000000000000',
+      resume: false,
+      cwd: join(manifest.wtRoot, 'A1'),
+      logName: 'A1-11-implement',
+    },
+    { clock },
+  )
+
+  assert.equal(result.ok, false)
+  assert.equal(result.error, `service postgres was not healthy after 1 s: ${STARTING_LOG.trim()}`)
+  assert.equal(result.notStarted, true)
+  assert.ok(result.seconds >= 90, String(result.seconds))
+  assert.equal(existsSync(ran), false)
+  assert.deepEqual(docker.containers(), [])
+})
+
+test('services: the handle of a run whose service never gets healthy has a pid at first, then ends as a failed start', async () => {
+  const { manifest, pr, clone } = postgresDocker('never-healthy-handle', { startSeconds: 1 }, { health: 'starting', log: STARTING_LOG })
+  const handle = commandStart(manifest, pr, clone, 'gate', 'A1-gate-unhealthy', 'echo never')
+  const pid = handle.pid
+  const seen = await startEvents(handle)
+
+  assert.ok(Number.isInteger(pid))
+  assert.equal(handle.pid, undefined)
+  assert.deepEqual(seen, [
+    ['error', `service postgres was not healthy after 1 s: ${STARTING_LOG.trim()}`],
+    ['exit', null, null],
+    ['close', null, null],
+  ])
+})
+
+test('services: a docker run that fails, and an unhealthy service, each fail the command with their reason', async () => {
+  const missing =
+    "Unable to find image 'postgres:17-alpine' locally\ndocker: Error response from daemon: No such image: postgres:17-alpine.\n"
+
+  const refused = postgresDocker('service-refused', {}, { run: { code: 125, stderr: missing } })
+  const unhealthy = postgresDocker('service-unhealthy', {}, { health: 'unhealthy', log: 'FATAL:  password authentication failed\n' })
+
+  const failed = await runCommand(refused.manifest, refused.pr, { command: 'echo never', cwd: refused.clone })
+  const sick = await runCommand(unhealthy.manifest, unhealthy.pr, { command: 'echo never', cwd: unhealthy.clone })
+
+  assert.deepEqual([failed.exitCode, failed.tail], [null, `service postgres did not start: ${missing.trim()}`])
+  assert.deepEqual([sick.exitCode, sick.tail], [null, 'service postgres was unhealthy: FATAL:  password authentication failed'])
+
+  for (const { docker } of [refused, unhealthy]) {
+    assert.deepEqual(removals(docker).at(-1).args, ['rm', '--force', '--volumes', runNames(docker).service])
+    assert.deepEqual(docker.containers(), [])
+  }
+})
+
+test('services: a service that ends fails at once, long before its startSeconds, with its code and its log', async () => {
+  const log = 'FATAL:  data directory has wrong ownership\n'
+  const { manifest, pr, clone } = postgresDocker('service-ended', { startSeconds: 60 }, { exitCode: 1, log })
+  const started = Date.now()
+  const result = await runCommand(manifest, pr, { command: 'echo never', cwd: clone })
+
+  assert.equal(result.exitCode, null)
+  assert.equal(result.tail, `service postgres ended with code 1 before it was healthy: ${log.trim()}`)
+  assert.ok(Date.now() - started < 10_000, `${Date.now() - started} ms`)
+})
+
+test('services: a held run whose container ends with 125 before the marker did not start, and no service starts', async () => {
+  const stderr = 'docker: Error response from daemon: Conflict. The container name is already in use.\n'
+  const { docker, manifest, pr, clone } = servicesDocker('held-ends', undefined, { held: { code: 125, stderr } })
+  const handle = commandStart(manifest, pr, clone, 'gate', 'A1-gate-conflict', 'echo never')
+  const seen = await startEvents(handle)
+
+  assert.equal(handle.pid, undefined)
+  assert.deepEqual(seen, [
+    ['error', `the run's container ended with code 125 before its services were healthy: ${stderr.trim()}`],
+    ['exit', null, null],
+    ['close', null, null],
+  ])
+
+  assert.deepEqual(
+    runtimeCalls(docker).filter((args) => args[0] !== 'inspect'),
+    [runs(docker)[0].args],
+  )
+})
+
+test('services: a command its timeout ends after the release resolves timed out, with its service removed first', async () => {
+  const { docker, manifest, pr, clone } = servicesDocker('timeout')
+  const result = await runCommand(manifest, pr, { command: 'sleep 30', cwd: clone, timeoutMs: 5000 })
+  const calls = runtimeCalls(docker)
+  const { name, service } = runNames(docker)
+  const released = calls.findIndex((args) => args[0] === 'exec')
+  const stopped = calls.findIndex((args) => args[0] === 'stop')
+
+  assert.equal(result.timedOut, true)
+  assert.deepEqual([result.exitCode, result.signal], [null, 'SIGTERM'])
+  assert.ok(released !== -1 && released < stopped, JSON.stringify(calls))
+  assert.deepEqual(calls[stopped], ['stop', '-t', '10', name])
+  assert.deepEqual(calls.at(-1), ['rm', '--force', '--volumes', service])
+  assert.deepEqual(docker.containers(), [])
+})
+
+test('services: under a services manifest an install and a git run start no service, read no label and hold nothing', async () => {
+  const { docker, manifest, pr, clone } = servicesDocker('plain-roles')
+
+  for (const role of ['install', 'git']) {
+    const seen = await startEvents(commandStart(manifest, pr, clone, role, `A1-${role}-plain`))
+
+    assert.deepEqual(seen.at(-1), ['close', 0, null], role)
+  }
+
+  const calls = dockerCalls(docker)
+
+  assert.deepEqual(
+    calls.map((args) => args[0]),
+    ['run', 'run'],
+  )
+
+  for (const args of calls) {
+    assert.equal(args.includes('--detach'), false)
+    assert.equal(
+      args.some((arg) => arg.startsWith('ROLLOUT_HOLD=')),
+      false,
+    )
+  }
+})
+
+test('services: an image without the entrypoint label refuses a run with services before docker run and leaves no home', async () => {
+  const { docker, manifest, pr, clone, image } = servicesDocker('unlabelled', undefined, { labels: {} })
+
+  for (const role of ['implement', 'gate']) {
+    const seen = await startEvents(commandStart(manifest, pr, clone, role, `A1-${role}-unlabelled`))
+
+    assert.deepEqual(
+      seen,
+      [
+        ['error', rebuildReason(image, manifest.dir)],
+        ['exit', null, null],
+        ['close', null, null],
+      ],
+      role,
+    )
+  }
+
+  assert.deepEqual(runs(docker), [])
+  assert.equal(existsSync(homePath(manifest, pr)), false)
+  assert.equal(existsSync(join(manifest.wtRoot, 'homes')), false)
+
+  const plain = await startEvents(commandStart(manifest, pr, clone, 'install', 'A1-install-unlabelled'))
+
+  assert.deepEqual(plain.at(-1), ['close', 0, null])
+  assert.equal(runs(docker).length, 1)
+  assert.equal(
+    values(runs(docker)[0].args, '-e').some((arg) => arg.startsWith('ROLLOUT_HOLD=')),
+    false,
+  )
+})
+
+test('services: the label is read once for two runs on one image, and never for a run without services', async () => {
+  const { docker, manifest, pr, clone } = servicesDocker('label-once')
+
+  for (let i = 0; i < 2; i += 1) {
+    assert.equal((await runCommand(manifest, pr, { command: 'exit 0', cwd: clone })).exitCode, 0)
+  }
+
+  assert.equal(labelReads(docker), 1)
+
+  const bare = dockerRollout({ image: 'rollout-agent:no-services' })
+
+  bare.docker.setState({ images: ['rollout-agent:no-services'] })
+
+  assert.equal((await runCommand(bare.manifest, bare.pr, { command: 'exit 0', cwd: bare.clone })).exitCode, 0)
+  assert.equal(labelReads(bare.docker), 0)
+  assert.deepEqual(
+    dockerCalls(bare.docker).map((args) => args[0]),
+    ['run'],
+  )
+})
+
+test('services: a label read that fails is a failed start with the error of docker, and the next run reads the label again', async () => {
+  const { docker, manifest, pr, clone, image } = servicesDocker('label-unread', undefined, { server: null })
+  const failed = await runCommand(manifest, pr, { command: 'exit 0', cwd: clone })
+
+  assert.deepEqual([failed.exitCode, failed.signal, failed.tail], [null, null, 'Cannot connect to the Docker daemon'])
+  assert.deepEqual(runs(docker), [])
+
+  docker.setState({ images: [image], labels: { [image]: LABELLED } })
+
+  assert.equal((await runCommand(manifest, pr, { command: 'exit 0', cwd: clone })).exitCode, 0)
+  assert.equal(labelReads(docker), 2)
+})
+
+test('the Dockerfile creates the directory of the marker as root and labels the image with the version of its entrypoint', () => {
+  const lines = readFileSync(new URL('../sandbox/Dockerfile', import.meta.url), 'utf8').split('\n')
+  const created = lines.indexOf('RUN mkdir -p /run/rollout && chmod 755 /run/rollout')
+
+  assert.equal(dirname(READY_MARKER), '/run/rollout')
+  assert.ok(created !== -1 && created < lines.findIndex((line) => line.startsWith('COPY entrypoint.sh')))
+  assert.ok(lines.includes(`LABEL ${ENTRYPOINT_LABEL}=${ENTRYPOINT_VERSION}`))
+  assert.equal(
+    lines.some((line) => line.startsWith('USER ')),
+    false,
+  )
+})
+
+// Drops the options of setpriv and runs the rest, as the host user would.
+const SETPRIV_STUB = '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do\n  case "$1" in\n    --*) shift ;;\n    *) break ;;\n  esac\ndone\nexec "$@"\n'
+
+// sandbox/entrypoint.sh in a temp dir, its marker there too, with stubs of
+// sed, git and setpriv first on PATH, so nothing touches /etc or the system
+// git config. Its command writes its environment to `ran`.
+function entrypointCopy(hold) {
+  const dir = mkdtempSync(join(tmpdir(), 'rollout-entrypoint-'))
+  const marker = join(dir, 'services-ready')
+  const ran = join(dir, 'ran.env')
+  const text = readFileSync(new URL('../sandbox/entrypoint.sh', import.meta.url), 'utf8')
+
+  assert.equal(text.split(READY_MARKER).length, 2, 'the marker path occurs once')
+
+  mkdirSync(join(dir, 'bin'))
+  writeFileSync(join(dir, 'entrypoint.sh'), text.replace(`ready=${READY_MARKER}`, `ready=${marker}`))
+  writeFileSync(join(dir, 'bin', 'sed'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  writeFileSync(join(dir, 'bin', 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  writeFileSync(join(dir, 'bin', 'setpriv'), SETPRIV_STUB, { mode: 0o755 })
+
+  const env = { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, ROLLOUT_FIREWALL: '0', HOST_UID: '1000', HOST_GID: '1000' }
+  const args = [join(dir, 'entrypoint.sh'), 'sh', '-c', `env > '${ran}'`]
+
+  return { marker, ran, args, env: hold === undefined ? env : { ...env, ROLLOUT_HOLD: hold } }
+}
+
+function entrypoint(copy) {
+  const started = Date.now()
+  const result = spawnSync('sh', copy.args, { env: copy.env, encoding: 'utf8', timeout: 20_000 })
+
+  return { ...result, ms: Date.now() - started }
+}
+
+test('entrypoint: without ROLLOUT_HOLD the command runs at once', () => {
+  const copy = entrypointCopy()
+  const result = entrypoint(copy)
+
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(result.ms < 1000, `${result.ms} ms`)
+  assert.match(readFileSync(copy.ran, 'utf8'), /^HOME=\/home\/agent$/m)
+})
+
+test('entrypoint: with ROLLOUT_HOLD the command waits for the marker, and never sees ROLLOUT_HOLD', async () => {
+  const copy = entrypointCopy('5')
+  const child = spawn('sh', copy.args, { env: copy.env, stdio: 'ignore' })
+  const exited = once(child, 'exit')
+
+  await new Promise((resolve) => setTimeout(resolve, 1200))
+  assert.equal(existsSync(copy.ran), false)
+
+  writeFileSync(copy.marker, '')
+
+  const [code] = await exited
+  const env = readEnvFile(copy.ran)
+
+  assert.equal(code, 0)
+  assert.equal(env.HOME, '/home/agent')
+  assert.equal('ROLLOUT_HOLD' in env, false)
+})
+
+test('entrypoint: without the marker the hold ends with 70 after its seconds, one line on stderr and no command', () => {
+  const copy = entrypointCopy('1')
+  const result = entrypoint(copy)
+
+  assert.equal(result.status, 70)
+  assert.ok(result.ms >= 1000, `${result.ms} ms`)
+  assert.equal(result.stderr, 'entrypoint: the services were not ready after 1 s\n')
+  assert.equal(existsSync(copy.ran), false)
+})
+
+test('entrypoint: a ROLLOUT_HOLD that is not a number fails like HOST_UID does', () => {
+  const copy = entrypointCopy('abc')
+  const result = entrypoint(copy)
+
+  assert.equal(result.status, 1)
+  assert.equal(result.stderr, 'entrypoint: ROLLOUT_HOLD must be a number\n')
+  assert.equal(existsSync(copy.ran), false)
 })
 
 // Last: stopAllAgents also stops every runAgent this process would start.

@@ -3,11 +3,18 @@
 
 export const SERVICE_ROLES = ['implement', 'fix', 'verify', 'gate'] as const
 
+// The agents' image carries this label when its entrypoint holds the command until the marker exists. Only root
+// can create the marker: the entrypoint before it drops to the host user, or docker exec. The agent never can.
+export const ENTRYPOINT_LABEL = 'rollout.entrypoint'
+export const ENTRYPOINT_VERSION = 2
+export const READY_MARKER = '/run/rollout/services-ready'
+
 // What an image's entrypoint needs to give up root and own its data directory. Without NET_ADMIN and NET_RAW,
 // nothing in the container can change the firewall of the namespace it shares with the run.
 const SERVICE_CAPABILITIES = ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID'] as const
 
 const HOLD_MARGIN_SECONDS = 30
+const REASON_CHARS = 1_000
 
 export interface ServiceHealth {
   command: string
@@ -92,4 +99,90 @@ export function sweepArgs(manifest: ServicesManifest): string[] {
 // Without --volumes, an image that declares a volume leaves one behind on every run.
 export function removeArgs(names: readonly string[]): string[] {
   return ['rm', '--force', '--volumes', ...names]
+}
+
+export function labelArgs(image: string): string[] {
+  return ['image', 'inspect', '--format', '{{json .Config.Labels}}', image]
+}
+
+function plainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function parsedObject(output: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(output)
+
+    return plainObject(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+// Docker label values are strings, so the output reads like {"rollout.entrypoint":"2"}.
+export function entrypointHolds(output: string): boolean {
+  const version = parsedObject(output)?.[ENTRYPOINT_LABEL]
+
+  return typeof version === 'string' && /^\d+$/.test(version) && Number(version) >= ENTRYPOINT_VERSION
+}
+
+export function rebuildReason(image: string, dir: string): string {
+  return `image ${image} has no ${ENTRYPOINT_LABEL} label of ${ENTRYPOINT_VERSION} or later, so it cannot hold a command until its services are healthy: rebuild it with rollout.mjs sandbox build --dir ${dir}`
+}
+
+export function stateArgs(name: string): string[] {
+  return ['inspect', '--format', '{{json .State}}', name]
+}
+
+// What a start reads from a container's state. Unknown also covers a container that is neither running nor
+// ended, such as one that was only created.
+export type ContainerState =
+  | { status: 'ended'; exitCode: number | null }
+  | { status: 'unhealthy' }
+  | { status: 'healthy' }
+  | { status: 'running' }
+  | { status: 'unknown' }
+
+// The first match wins, so a container that ended reads as ended whatever its last health check said.
+export function containerState(output: string): ContainerState {
+  const state = parsedObject(output)
+
+  if (state === null) {
+    return { status: 'unknown' }
+  }
+
+  if (state.Running === false && (state.Status === 'exited' || state.Status === 'dead')) {
+    return { status: 'ended', exitCode: Number.isInteger(state.ExitCode) ? Number(state.ExitCode) : null }
+  }
+
+  const health = plainObject(state.Health) ? state.Health.Status : null
+
+  if (health === 'unhealthy') {
+    return { status: 'unhealthy' }
+  }
+
+  if (health === 'healthy') {
+    return { status: 'healthy' }
+  }
+
+  return state.Running === true ? { status: 'running' } : { status: 'unknown' }
+}
+
+export function logArgs(name: string): string[] {
+  return ['logs', '--tail', '50', name]
+}
+
+export function markerArgs(runContainer: string): string[] {
+  return ['exec', runContainer, 'touch', READY_MARKER]
+}
+
+// The last lines a service or a client printed usually say why it failed.
+export function withOutput(reason: string, output: string): string {
+  const text = output.trim().slice(-REASON_CHARS)
+
+  return text ? `${reason}: ${text}` : reason
+}
+
+export function serviceReason(name: string, what: string, output = ''): string {
+  return withOutput(`service ${name} ${what}`, output)
 }
