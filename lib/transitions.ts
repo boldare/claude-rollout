@@ -882,11 +882,15 @@ export function escalateDispute(
   place(entry, 'verify', { status: { kind: 'needs-you', code: 'dispute', findings, text, run, note }, pr: claimedPr(entry) }, at)
 }
 
-// The PR stays on its stage and keeps what the stage owns.
-export function escalateErrors(entry: EntryView, { at, run }: { at: IsoTime; run: string | null }): void {
+// The PR stays on its stage and keeps what the stage owns. `count` is the
+// errors in a row, the tick errors unless the caller counted others.
+export function escalateErrors(
+  entry: EntryView,
+  { at, run, count = entry.tickErrors }: { at: IsoTime; run: string | null; count?: number },
+): void {
   writes(entry)
 
-  const status = { kind: 'needs-you', code: 'errors', error: entry.lastError ?? '', count: entry.tickErrors, run } as const
+  const status = { kind: 'needs-you', code: 'errors', error: entry.lastError ?? '', count, run } as const
 
   write(entry, openStage(entry), status, at)
 }

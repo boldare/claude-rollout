@@ -552,9 +552,14 @@
                   >). Only its own result for a ready command counts, whatever the READY report says. A failed required command of either
                   stage ends the run. Their results stay with that head, on the card and the PR page, and a failed recommended command also
                   reaches the verifier's prompt. A stop, or a claim that moved on while they ran, drops the results. A run that throws logs
-                  <code>on-done-error</code> and backs off like a failed agent run. When a stop, a crash or an error cuts a run short, the
-                  driver cleans what it left in the worktree on the PR's next step, before an agent or a command works there, so the
-                  clean-tree check does not count it against the implementer. With
+                  <code>on-done-error</code> and backs off like a failed agent run. A command that did not start (no exit code, no signal,
+                  no timeout) is the driver's error, not a failed command. Examples: the shell or the Docker client could not be run, or the
+                  Docker runtime could not prepare the container. The run then ends as a thrown one: no result for any of its commands, a
+                  back-off, and the commands run again after it. The fifth such error in a row, counted by the back-off's failures, stops
+                  the PR on <a href="#status-errors"><code>pre-verify · needs-you: errors</code></a
+                  >. It notifies once and waits for <a href="commands.html#cmd-retry"><code>rollout retry</code></a
+                  >. When a stop, a crash or an error cuts a run short, the driver cleans what it left in the worktree on the PR's next
+                  step, before an agent or a command works there, so the clean-tree check does not count it against the implementer. With
                   <a href="manifest.html#external-review"><code>gates.verify.externalFindings</code></a
                   >, the last step before the verifier, after the commands, waits for the review's check run on that head (<a
                     href="#status-external-review"
@@ -581,8 +586,9 @@
                   on, the claim then waits on <code>external-review</code> while the review's run may still give a result. A result, or a
                   skip for a review run that failed, ran too long or left nothing the driver can read, goes on to the verifier. A failed
                   required ready command: a fix, as <code>ready check</code>, with what the READY report claimed for it in the note. A
-                  failed required pre-verify command: a fix, as <code>pre-verify check</code>. CI red, CI still unsettled after
-                  <a href="manifest.html#policy-ciStallMinutes"><code>ciStallMinutes</code></a
+                  failed required pre-verify command: a fix, as <code>pre-verify check</code>. A command that did not start: no fix, a
+                  back-off, and the commands run again, until the fifth in a row stops the PR on <code>errors</code>. CI red, CI still
+                  unsettled after <a href="manifest.html#policy-ciStallMinutes"><code>ciStallMinutes</code></a
                   >, a violation or a new alert: a fix. With the scope gate on, an undeclared file out of scope: a fix. A new alert under
                   <a href="manifest.html#repo-codeScanning"><code>codeScanning.action: block</code></a
                   >: <a href="#status-code-scanning-alerts"><code>code-scanning-alerts</code></a
@@ -1906,8 +1912,9 @@
                 <td>
                   Stopped by the driver, a transient error (rate or usage limit, overload, HTTP 429 or 5xx, a dropped connection, claude's
                   <code>rate_limit</code>, <code>overloaded</code> or <code>server_error</code>, a rejected <code>rate_limit_event</code>),
-                  an account error, or under $0.01 and under 60 s. The attempt is given back, at most five times per PR.
-                  <a href="commands.html#cmd-retry"><code>rollout retry</code></a> starts that count over.
+                  an account error, under $0.01 and under 60 s, or whose process never started, however long its start took. The attempt is
+                  given back, at most five times per PR. <a href="commands.html#cmd-retry"><code>rollout retry</code></a> starts that count
+                  over.
                 </td>
               </tr>
               <tr>
@@ -1915,6 +1922,16 @@
                 <td>
                   Backs off before the next one: 2, 4, 8, 16, then 30 minutes. The streak resets on a successful run. A stop by the driver
                   does not count. <a href="commands.html#cmd-retry"><code>rollout retry</code></a> starts the streak over.
+                </td>
+              </tr>
+              <tr>
+                <td>A ready or pre-verify command did not start</td>
+                <td>
+                  No exit code, no signal and no timeout, as when the shell or the Docker client could not be run. It is the driver's error,
+                  so the PR goes to no fix. The run logs <code>on-done-error</code>, keeps no result and backs off like a failed run, and
+                  the commands run again after the back-off. The fifth such error in a row, counted by the back-off's failures, stops the PR
+                  on <a href="#status-errors"><code>pre-verify · needs-you: errors</code></a> with one notice. Any other error of the run
+                  backs off with no such stop. <a href="commands.html#cmd-retry"><code>rollout retry</code></a> runs the commands again.
                 </td>
               </tr>
               <tr>
