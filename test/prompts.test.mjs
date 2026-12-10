@@ -9,7 +9,7 @@ import * as promptModule from '../lib/prompts.mjs'
 import { briefReviewNotes, codeScanningNote, findingsNote, preVerifyNote, verifyRecipe } from '../lib/prompts.mjs'
 import { matchKey } from '../lib/review.ts'
 import { recordAnswers, recordFindings } from '../lib/transitions.ts'
-import { makeRollout } from './fixtures.mjs'
+import { makeRollout, postgresService, servicesRollout } from './fixtures.mjs'
 import { strictEntry } from './strict-entry.mjs'
 
 // Each prompt gets its entry wrapped, so a read of a version 3 name throws.
@@ -158,6 +158,68 @@ test('prompts: under Docker every role but fix learns it runs in a container and
   assert.ok(docker.implement.includes(`the versions this repo needs.\n\n${paragraph}\n\n## Protocol`))
   assertFilled(host)
   assertFilled(docker)
+})
+
+const SERVICES_LINE =
+  "The driver started these services for this run, and each answers on `localhost` at the port its image listens on: `postgres` (`postgres:17-alpine`). Start no service yourself, even when the project's instructions say to start a compose file. Your container has no Docker."
+
+// Every prompt of every role, a fix and a fresh implementer included.
+function everyPrompt(manifest) {
+  const pr = manifest.all[0]
+
+  return {
+    implement: implementPrompt(manifest, pr, STATE),
+    fix: fixPrompt(manifest, pr, STATE, { reason: 'ci', note: 'n', head: 'abc' }),
+    verify: verifyPrompt(manifest, pr, STATE, 'a1a1a1a'),
+    resumeFresh: resumeFreshPrompt(manifest, pr, STATE, { reason: 'session missing', note: 'n' }),
+    briefWrite: briefWritePrompt(manifest, pr, STATE),
+    briefReview: briefReviewPrompt(manifest, pr, STATE, '# draft'),
+    delegate: delegatePrompt(manifest, pr, { ...STATE, status: DELEGATING }),
+  }
+}
+
+test('prompts: with services the implementer, a fix, the verifier and a fresh implementer learn of them, and no other role does', () => {
+  const prompts = everyPrompt(loadManifest(servicesRollout()))
+
+  for (const name of ['implement', 'fix', 'verify', 'resumeFresh']) {
+    assert.ok(prompts[name].includes(`\n\n${SERVICES_LINE}\n`), name)
+  }
+
+  for (const name of ['briefWrite', 'briefReview', 'delegate']) {
+    assert.equal(prompts[name].includes('The driver started these services'), false, name)
+  }
+
+  assert.ok(prompts.implement.includes(`your home directory are writable.\n\n${SERVICES_LINE}\n\n## Protocol`))
+  assert.ok(prompts.fix.includes(`Current PR head on GitHub: abc.\n\n${SERVICES_LINE}\n\n`))
+  assert.ok(prompts.verify.includes(`your home directory are writable.\n\n${SERVICES_LINE}\n\n`))
+  assertFilled(prompts)
+})
+
+test('prompts: several services are named in the order of the manifest', () => {
+  const manifest = loadManifest(servicesRollout({ postgres: postgresService(), replica: postgresService() }))
+  const names = 'listens on: `postgres` (`postgres:17-alpine`), `replica` (`postgres:17-alpine`). Start no service yourself'
+  const prompts = everyPrompt(manifest)
+
+  for (const name of ['implement', 'fix', 'verify', 'resumeFresh']) {
+    assert.ok(prompts[name].includes(names), name)
+  }
+})
+
+test('prompts: without services, and under the host runtime, no prompt names a service', () => {
+  const host = loadManifest(servicesRollout())
+
+  host.sandbox.runtime = 'host'
+
+  for (const manifest of [loadManifest(servicesRollout({})), host, loadManifest(makeRollout())]) {
+    const prompts = everyPrompt(manifest)
+
+    for (const [name, text] of Object.entries(prompts)) {
+      assert.equal(text.includes('The driver started these services'), false, name)
+      assert.equal(text.includes('postgres'), false, name)
+    }
+
+    assertFilled(prompts)
+  }
 })
 
 test('prompts: the brief writer and the reviewer see every earlier answer, oldest first, under one heading', () => {

@@ -9,9 +9,22 @@ import { postCommand, readLedger } from '../lib/ledger.mjs'
 import { fromVersionThree } from '../lib/migrations.ts'
 import { loadManifest } from '../lib/manifest.mjs'
 import { processStartTime } from '../lib/sandbox.mjs'
+import { removeArgs, sweepArgs } from '../lib/services.ts'
 import { TRACE_MARKER, traceDigest, traceOf } from '../lib/trace.ts'
 import { readEvents } from '../lib/view.mjs'
-import { alive, at, fakeDocker, fakeGitHub, fakeTools, gonePid, groupChild, makeRollout, samplePrs, waitFor } from './fixtures.mjs'
+import {
+  alive,
+  at,
+  fakeDocker,
+  fakeGitHub,
+  fakeTools,
+  gonePid,
+  groupChild,
+  makeRollout,
+  samplePrs,
+  servicesRollout,
+  waitFor,
+} from './fixtures.mjs'
 import {
   MAINTAINER_TOKEN,
   MERGE_SHA,
@@ -1738,6 +1751,92 @@ test("start, stop and a driver that died: an agent's process outlived the driver
 
   assert.equal(seen.length, 1)
   assert.deepEqual([seen[0].id, seen[0].role, seen[0].endedAt, seen[0].process], ['A1', 'implement', null, recorded])
+})
+
+// A fresh rollout under the Docker runtime, with no service and no PR that a tick would launch. Its image is
+// pinned, so runtimeSummary never asks the machine's claude for a version. `state` is the fake daemon's.
+function dockerDriver(state = {}) {
+  const dir = servicesRollout({}, {}, { prs: null, events: [], policy: { concurrency: 0 } })
+  const tools = fakeTools(dir, [FETCH])
+  const docker = fakeDocker(dir, state)
+  const notices = []
+
+  setFetch(fakeGitHub([LABEL_POST]).fetch, { token: async () => MAINTAINER_TOKEN })
+
+  const manifest = loadManifest(dir)
+  const driver = createDriver(manifest, { notify: (_, message) => notices.push(message), runAgent: recordingAgent().runAgent })
+
+  return { manifest, driver, tools, docker, notices }
+}
+
+// Containers that runs of this rollout left behind, and one of another rollout directory.
+function seedServices(docker, manifest) {
+  docker.seed('c0ffee000001', { 'rollout.dir': manifest.dir, 'rollout.service': 'postgres' })
+  docker.seed('c0ffee000002', { 'rollout.dir': manifest.dir, 'rollout.service': 'postgres' })
+  docker.seed('c0ffee000003', { 'rollout.dir': `${manifest.dir}-other`, 'rollout.service': 'postgres' })
+}
+
+function fetches(tools) {
+  return tools.calls().filter((call) => call.tool === 'git' && call.args.includes('fetch')).length
+}
+
+test('start under Docker: the containers labelled with the rollout directory go before any tick, and another directory keeps its own', async () => {
+  const { manifest, driver, docker } = dockerDriver()
+
+  seedServices(docker, manifest)
+  await driver.start()
+
+  assert.deepEqual(dockerCalls(docker), [sweepArgs(manifest), removeArgs(['c0ffee000001', 'c0ffee000002'])])
+  assert.deepEqual(docker.containers(), ['c0ffee000003'])
+  assert.deepEqual(kindsSince(manifest), ['driver-start'])
+})
+
+test('start under Docker: with no container left, the start makes one ps and no rm', async () => {
+  const { manifest, driver, docker } = dockerDriver()
+
+  await driver.start()
+
+  assert.deepEqual(dockerCalls(docker), [sweepArgs(manifest)])
+  assert.deepEqual(kindsSince(manifest), ['driver-start'])
+})
+
+test('start under Docker: a sweep that fails is logged once, with no notice, and the start and the ticks go on', async () => {
+  const { manifest, driver, tools, docker, notices } = dockerDriver({ server: null })
+
+  seedServices(docker, manifest)
+  await driver.start()
+
+  const events = eventsSince(manifest)
+
+  assert.deepEqual(
+    events.map((event) => event.kind),
+    ['services-sweep-failed', 'driver-start'],
+  )
+
+  assert.deepEqual(events[0], { id: '-', kind: 'services-sweep-failed', error: 'Cannot connect to the Docker daemon' })
+  assert.deepEqual(dockerCalls(docker), [sweepArgs(manifest)])
+  assert.deepEqual(notices, [])
+  assert.equal(fetches(tools), 1)
+
+  await driver.tick()
+
+  assert.equal(fetches(tools), 2)
+  assert.deepEqual(
+    kindsSince(manifest).filter((kind) => kind === 'services-sweep-failed'),
+    ['services-sweep-failed'],
+  )
+})
+
+test('start under the host runtime makes no docker call, even with containers of the rollout left', async () => {
+  const { manifest, driver } = tickDriver(samplePrs(), { rules: [FETCH], routes: [LABEL_POST], runAgent: recordingAgent().runAgent })
+  const docker = fakeDocker(manifest.dir)
+
+  seedServices(docker, manifest)
+  await driver.start()
+
+  assert.deepEqual(dockerCalls(docker), [])
+  assert.equal(docker.containers().length, 3)
+  assert.equal(eventsSince(manifest).at(-1).kind, 'driver-start')
 })
 
 test('start: a label call lost to an outage is logged with source label, and the start goes on', async () => {

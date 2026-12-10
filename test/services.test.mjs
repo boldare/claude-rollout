@@ -1,7 +1,27 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { loadManifest } from '../lib/manifest.mjs'
-import { holdSeconds, removeArgs, serviceArgs, serviceContainer, serviceEnv, servicesFor, sweepArgs } from '../lib/services.ts'
+import {
+  containerState,
+  ENTRYPOINT_LABEL,
+  ENTRYPOINT_VERSION,
+  entrypointHolds,
+  holdSeconds,
+  labelArgs,
+  logArgs,
+  markerArgs,
+  READY_MARKER,
+  rebuildReason,
+  removeArgs,
+  serviceArgs,
+  serviceContainer,
+  serviceEnv,
+  serviceReason,
+  servicesFor,
+  stateArgs,
+  sweepArgs,
+  withOutput,
+} from '../lib/services.ts'
 import { postgresService, servicesRollout } from './fixtures.mjs'
 
 // No test here starts Docker, an agent or a process.
@@ -165,4 +185,94 @@ test('sweepArgs and removeArgs: every container of the rollout directory, then t
 
   assert.deepEqual(sweepArgs(manifest), ['ps', '--all', '--quiet', '--filter', `label=rollout.dir=${manifest.dir}`])
   assert.deepEqual(removeArgs(['first', 'second']), ['rm', '--force', '--volumes', 'first', 'second'])
+})
+
+function labels(value) {
+  return `${JSON.stringify({ 'org.opencontainers.image.version': '24', 'rollout.entrypoint': value })}\n`
+}
+
+test('labelArgs and entrypointHolds: the labels of an image, and a rollout.entrypoint of 2 or later holds', () => {
+  assert.equal(ENTRYPOINT_LABEL, 'rollout.entrypoint')
+  assert.equal(ENTRYPOINT_VERSION, 2)
+  assert.deepEqual(labelArgs('rollout-agent:2.1.309'), ['image', 'inspect', '--format', '{{json .Config.Labels}}', 'rollout-agent:2.1.309'])
+
+  for (const value of ['2', '3', '10']) {
+    assert.equal(entrypointHolds(labels(value)), true, value)
+  }
+
+  for (const value of ['1', '0', '2.5', '', 'x', ' 2', 2, 3, null]) {
+    assert.equal(entrypointHolds(labels(value)), false, String(value))
+  }
+
+  for (const output of ['null\n', '{}\n', '[]', '"2"', '2', '', 'Error: No such image: rollout-agent:2.1.309', '{"rollout.entrypoint":']) {
+    assert.equal(entrypointHolds(output), false, output)
+  }
+})
+
+test('rebuildReason: the image, why it cannot hold a command, and the command that rebuilds it', () => {
+  assert.equal(
+    rebuildReason('rollout-agent:2.1.309', '~/.rollouts/demo'),
+    'image rollout-agent:2.1.309 has no rollout.entrypoint label of 2 or later, so it cannot hold a command until its services are healthy: rebuild it with rollout.mjs sandbox build --dir ~/.rollouts/demo',
+  )
+})
+
+test('stateArgs and containerState: ended, then unhealthy, then healthy, then running, else unknown', () => {
+  const cases = [
+    [
+      { Status: 'exited', Running: false, ExitCode: 3, Health: { Status: 'unhealthy' } },
+      { status: 'ended', exitCode: 3 },
+    ],
+    [
+      { Status: 'exited', Running: false, ExitCode: 0, Health: { Status: 'healthy' } },
+      { status: 'ended', exitCode: 0 },
+    ],
+    [
+      { Status: 'dead', Running: false, ExitCode: 137 },
+      { status: 'ended', exitCode: 137 },
+    ],
+    [
+      { Status: 'exited', Running: false },
+      { status: 'ended', exitCode: null },
+    ],
+    [{ Status: 'running', Running: true, ExitCode: 0, Health: { Status: 'unhealthy' } }, { status: 'unhealthy' }],
+    [{ Status: 'running', Running: true, ExitCode: 0, Health: { Status: 'healthy' } }, { status: 'healthy' }],
+    [{ Status: 'running', Running: true, ExitCode: 0, Health: { Status: 'starting' } }, { status: 'running' }],
+    [{ Status: 'running', Running: true, ExitCode: 0 }, { status: 'running' }],
+    [{ Status: 'created', Running: false, ExitCode: 0 }, { status: 'unknown' }],
+  ]
+
+  assert.deepEqual(stateArgs(RUN), ['inspect', '--format', '{{json .State}}', RUN])
+
+  for (const [state, read] of cases) {
+    assert.deepEqual(containerState(`${JSON.stringify(state)}\n`), read, JSON.stringify(state))
+  }
+
+  for (const output of ['', 'Error: No such object: x', 'null', '[]', '"running"', '{"Running":']) {
+    assert.deepEqual(containerState(output), { status: 'unknown' }, output)
+  }
+})
+
+test('logArgs and markerArgs: the last 50 lines of a container, and the marker that releases the command', () => {
+  assert.equal(READY_MARKER, '/run/rollout/services-ready')
+  assert.deepEqual(logArgs(`${RUN}-svc-postgres`), ['logs', '--tail', '50', `${RUN}-svc-postgres`])
+  assert.deepEqual(markerArgs(RUN), ['exec', RUN, 'touch', '/run/rollout/services-ready'])
+})
+
+test('serviceReason and withOutput: what failed, then the last 1000 characters of the output when it has any', () => {
+  const what = 'was not healthy after 60 s'
+
+  assert.equal(
+    serviceReason('postgres', 'did not start', '  docker: Error response from daemon\n'),
+    'service postgres did not start: docker: Error response from daemon',
+  )
+
+  assert.equal(serviceReason('postgres', what), 'service postgres was not healthy after 60 s')
+  assert.equal(serviceReason('postgres', what, ' \n\t'), 'service postgres was not healthy after 60 s')
+  assert.equal(
+    serviceReason('postgres', 'was unhealthy', `${'x'.repeat(500)}${'y'.repeat(1000)}\n`),
+    `service postgres was unhealthy: ${'y'.repeat(1000)}`,
+  )
+
+  assert.equal(withOutput('the run did not start', 'one\ntwo\n'), 'the run did not start: one\ntwo')
+  assert.equal(withOutput('the run did not start', ''), 'the run did not start')
 })
