@@ -21,6 +21,8 @@ Upgrading from a version that labelled PRs by state: the driver labels PRs `roll
 
 Upgrading to ledger version 4: a ledger an older driver wrote becomes version 4 at the driver's next start, and a driver from before version 4 refuses a version 4 ledger.
 
+Upgrading to a version with services: with `sandbox.services` in the manifest, run `sandbox build` again, because a run with services needs the image's `rollout.entrypoint=2` label, and `docker pull` each service's image, because the driver never pulls. [Manifest](https://boldare.github.io/claude-rollout/manifest.html#services) describes the key.
+
 ## Quick start
 
 ```sh

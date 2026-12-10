@@ -235,9 +235,12 @@ node $R status --dir ~/.rollouts/my-lib-1.2.0</code></pre>
         <p>
           Removes <code>mirror.git</code> from the rollout's worktree directory, then the directory itself if nothing else is in it. The
           driver does the same when every PR is merged. <code>clean</code> is for a rollout that finished while the driver was stopped, or
-          that ends with a closed PR, where the driver keeps running in case of a reopen. It prints one line per path it removed, or
-          <code>nothing to remove</code>. With a driver running it prints that one is running, exits 1 and removes nothing. It touches no PR
-          clone, ledger, brief or log, and it calls nothing on GitHub. The next <code>run</code> clones the mirror again when it needs one.
+          that ends with a closed PR, where the driver keeps running in case of a reopen. Under the Docker runtime it also removes every
+          container labelled with the rollout directory, such as a <a href="manifest.html#services">service</a> a run left behind. It prints
+          one line per path it removed and <code>removed container &lt;id&gt;</code> per container, or <code>nothing to remove</code>. When
+          the removal of the containers fails, it exits 1 with Docker's error. With a driver running it prints that one is running, exits 1
+          and removes nothing. It touches no PR clone, ledger, brief or log, and it calls nothing on GitHub. The next
+          <code>run</code> clones the mirror again when it needs one.
         </p>
 
         <h2 id="watching">Watch <a class="anchor" href="#watching" aria-label="Link to this section">#</a></h2>
@@ -885,13 +888,19 @@ node $R release --all --dir D</code></pre>
                 <td>
                   Under the host runtime, one warning: agents, installs and gate commands run as you. Under
                   <code>sandbox.runtime: docker</code> it fails when there is no docker client on PATH, when
-                  <code>docker version</code> gets no answer from the daemon, when the image is missing (build it with
-                  <a href="#cmd-sandbox">sandbox build</a>), when claude or gh in the image is older than the verified versions or prints
-                  none, when the package manager of the row above does not answer <code>--version</code> in the image, when
-                  <code>sandbox.oauthTokenFile</code> is empty, or when <code>sandbox.passEnv</code> names <code>ANTHROPIC_API_KEY</code>
-                  and it is not set. It warns when the image's claude differs from yours, and when its pnpm is not the one
-                  <code>packageManager</code> pins on <code>origin/&lt;base&gt;</code>. An <code>info</code> line says that
-                  <code>claudeBin</code> and <code>repo.pathPrepend</code> apply on the host only.
+                  <code>docker version</code> gets no answer from the daemon, when the image of a service in
+                  <a href="manifest.html#services"><code>sandbox.services</code></a> is missing (the driver never pulls, so it prints the
+                  <code>docker pull &lt;image&gt;</code> to run), when the image is missing (build it with
+                  <a href="#cmd-sandbox">sandbox build</a>), when with services the image has no <code>rollout.entrypoint</code> label of 2
+                  or later (it prints the <code>sandbox build</code> to run again), when claude or gh in the image is older than the
+                  verified versions or prints none, when the package manager of the row above does not answer <code>--version</code> in the
+                  image, when <code>sandbox.oauthTokenFile</code> is empty, or when <code>sandbox.passEnv</code> names
+                  <code>ANTHROPIC_API_KEY</code> and it is not set. A missing service image never stops the other checks. It warns when the
+                  image's claude differs from yours, and when its pnpm is not the one <code>packageManager</code> pins on
+                  <code>origin/&lt;base&gt;</code>. An <code>info</code> line says that <code>claudeBin</code> and
+                  <code>repo.pathPrepend</code> apply on the host only. With services a last <code>info memory:</code> line gives what a run
+                  with its services may take, <code>sandbox.memory</code> plus each service's <code>memory</code>, and that times
+                  <code>policy.concurrency</code>.
                 </td>
               </tr>
               <tr>
@@ -968,12 +977,18 @@ node $R release --all --dir D</code></pre>
                   in the clone must belong to you. HTTPS to a host outside <code>sandbox.allowedDomains</code> must fail and HTTPS to
                   api.anthropic.com must connect. The guard hook command must refuse <code>gh pr merge</code> and let
                   <code>echo</code> through. An object rewritten in the clone must leave the mirror's copy unchanged.
-                  <code>docker stop</code> must end the container within 5 s. The first run creates the mirror when it is missing. Then,
-                  under either runtime, it starts a real headless <code>claude -p</code> (haiku, low effort) with the implementer's settings
-                  through the runtime: on the host in a scratch directory, under Docker in a container over a second scratch clone. The
-                  guard must refuse a <code>gh pr merge</code>, a push to <code>main</code>, a <code>pnpm publish</code> and a
-                  <code>gh api -X PUT</code> merge, and <code>echo allowed</code> must run. A command that never ran fails too, so a Claude
-                  login or quota problem shows up here. When the runtime checks fail, both are skipped.
+                  <code>docker stop</code> must end the container within 5 s. With <a href="manifest.html#services">services</a> the proof's
+                  container gets them as a ready command does, and four more probes run. <code>services-healthy</code>: every service still
+                  reads <code>healthy</code> once the probes are done. <code>services-held</code>: the proof's command found the
+                  <code>services-ready</code> marker when it started. <code>services-network</code>: every service has the network of the
+                  proof's container and mounts nothing but volumes its image declares. <code>services-gone</code>: no service container is
+                  left after the proof. A service that never gets healthy fails the proof with the runtime's reason, which ends with the
+                  service's log. The first run creates the mirror when it is missing. Then, under either runtime, it starts a real headless
+                  <code>claude -p</code> (haiku, low effort) with the implementer's settings through the runtime: on the host in a scratch
+                  directory, under Docker in a container over a second scratch clone. That agent runs as an implementer, so with services
+                  its container gets them too. The guard must refuse a <code>gh pr merge</code>, a push to <code>main</code>, a
+                  <code>pnpm publish</code> and a <code>gh api -X PUT</code> merge, and <code>echo allowed</code> must run. A command that
+                  never ran fails too, so a Claude login or quota problem shows up here. When the runtime checks fail, both are skipped.
                 </td>
               </tr>
             </tbody>
@@ -998,7 +1013,9 @@ node $R release --all --dir D</code></pre>
           the build succeeds it prints <code>built &lt;image&gt;</code> and the pnpm it installed, and otherwise it exits with the code of
           <code>docker build</code>. A tool that prints no version stops it before the build. It works under either runtime, so you can
           build the image before you switch. Run it again after <code>claude</code> updates, because the default tag follows it and the
-          driver never pulls an image. Any other subcommand prints the known ones and exits 1.
+          driver never pulls an image. The image carries the label <code>rollout.entrypoint=2</code>, and a run with services needs it. So
+          with <a href="manifest.html#services"><code>sandbox.services</code></a> in the manifest, run it again after upgrading to this
+          version. Any other subcommand prints the known ones and exits 1.
         </p>
 
         <h3 id="cmd-help">help <a class="anchor" href="#cmd-help" aria-label="Link to this command">#</a></h3>
@@ -1052,7 +1069,7 @@ node $R release --all --dir D</code></pre>
                 <td>preflight</td>
                 <td>
                   Also proves the guard in a real headless agent. Under <code>sandbox.runtime: docker</code> it proves the container's
-                  boundary first.
+                  boundary first, and with services their side of the boundary too.
                 </td>
               </tr>
               <tr id="flag-root">

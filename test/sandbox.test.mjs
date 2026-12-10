@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse, stringify } from 'yaml'
 import { loadManifest } from '../lib/manifest.mjs'
-import { BOUNDARY_PROBES, boundaryProof, liveGuardTest, runtimeCheck } from '../lib/preflight.mjs'
+import { BOUNDARY_PROBES, boundaryProof, liveGuardTest, runtimeCheck, SERVICE_PROBES } from '../lib/preflight.mjs'
 import { runCommand } from '../lib/runner.mjs'
 import {
   buildImage,
@@ -995,6 +995,127 @@ test('runtimeCheck under Docker: an empty token file, or ANTHROPIC_API_KEY in pa
   assert.ok(set.lines.includes('ok   sandbox.passEnv: ANTHROPIC_API_KEY is set'), set.lines.join('\n'))
 })
 
+const POSTGRES_IMAGE = 'postgres:17-alpine'
+const REDIS_IMAGE = 'redis:7-alpine'
+const EXAMPLE_MEMORY =
+  'info memory: a run with its services may take 5g (sandbox.memory 4g, postgres 1g), and 10g with policy.concurrency 2'
+
+function redisService() {
+  const postgres = postgresService()
+
+  return { ...postgres, image: REDIS_IMAGE, env: {}, health: { ...postgres.health, command: 'redis-cli ping' }, memory: '512m' }
+}
+
+function imageRun(image, tool) {
+  return ['run', '--rm', '--pull', 'never', '--network', 'none', '--entrypoint', tool, image, '--version']
+}
+
+function imageId(image) {
+  return ['image', 'inspect', '--format', '{{.Id}}', image]
+}
+
+function holdLine(image) {
+  return `ok   image ${image} holds a run's command until its services are healthy`
+}
+
+test('runtimeCheck under Docker with services: a missing service image is one problem with its docker pull line, and every other check still runs', async () => {
+  const { docker, manifest, image } = servicesDocker('preflight-missing-service', { postgres: postgresService(), cache: redisService() })
+
+  docker.setState({ images: [image, POSTGRES_IMAGE], labels: { [image]: LABELLED } })
+  imageTools(docker)
+
+  const { lines, problems } = await runtimeCheck(manifest, null)
+
+  assert.deepEqual(problems, [
+    `service cache: image ${REDIS_IMAGE} is missing. The driver never pulls an image: run docker pull ${REDIS_IMAGE}`,
+  ])
+
+  assert.deepEqual(lines, [
+    'ok   docker: server 27.3.1',
+    `ok   service postgres: image ${POSTGRES_IMAGE}`,
+    `FAIL service cache: image ${REDIS_IMAGE} is missing`,
+    `ok   image ${image}`,
+    holdLine(image),
+    'ok   claude in the image: 2.1.309',
+    'ok   gh in the image: 2.103.3',
+    'ok   sandbox.oauthTokenFile: mode 600, not empty',
+    RUNTIME_INFO,
+    'info memory: a run with its services may take 5632m (sandbox.memory 4g, postgres 1g, cache 512m), and 11g with policy.concurrency 2',
+  ])
+})
+
+test("runtimeCheck under Docker with the example's service: the service image, then the image, its label and tools, and the memory line last", async () => {
+  const { docker, manifest, image } = servicesDocker('preflight-example')
+
+  docker.setState({ images: [image, POSTGRES_IMAGE], labels: { [image]: LABELLED } })
+  imageTools(docker)
+
+  const { lines, problems } = await runtimeCheck(manifest, null)
+
+  assert.deepEqual(problems, [])
+  assert.deepEqual(lines, [
+    'ok   docker: server 27.3.1',
+    `ok   service postgres: image ${POSTGRES_IMAGE}`,
+    `ok   image ${image}`,
+    holdLine(image),
+    'ok   claude in the image: 2.1.309',
+    'ok   gh in the image: 2.103.3',
+    'ok   sandbox.oauthTokenFile: mode 600, not empty',
+    RUNTIME_INFO,
+    EXAMPLE_MEMORY,
+  ])
+
+  assert.deepEqual(dockerCalls(docker), [
+    ['version', '--format', '{{.Server.Version}}'],
+    imageId(POSTGRES_IMAGE),
+    imageId(image),
+    ['image', 'inspect', '--format', '{{json .Config.Labels}}', image],
+    imageRun(image, 'claude'),
+    imageRun(image, 'gh'),
+  ])
+
+  docker.setState({ server: null })
+
+  const down = await runtimeCheck(manifest, null)
+
+  assert.equal(down.lines[0], 'FAIL docker: Cannot connect to the Docker daemon')
+  assert.equal(down.lines.at(-1), EXAMPLE_MEMORY)
+})
+
+test('runtimeCheck under Docker with services: an image without the entrypoint label gets the rebuild line of the runtime, and without services no label is read', async () => {
+  const { docker, manifest, image } = servicesDocker('preflight-unlabelled')
+
+  docker.setState({ images: [image, POSTGRES_IMAGE] })
+  imageTools(docker)
+
+  const { lines, problems } = await runtimeCheck(manifest, null)
+
+  assert.deepEqual(problems, [rebuildReason(image, manifest.dir)])
+  assert.deepEqual(lines.slice(2, 6), [
+    `ok   image ${image}`,
+    `FAIL image ${image} cannot hold a run's command until its services are healthy`,
+    'ok   claude in the image: 2.1.309',
+    'ok   gh in the image: 2.103.3',
+  ])
+
+  const bare = dockerRollout({ image })
+
+  bare.docker.setState({ images: [image] })
+  imageTools(bare.docker)
+
+  const plain = await runtimeCheck(bare.manifest, null)
+
+  assert.deepEqual(plain.problems, [])
+  assert.equal(labelReads(bare.docker), 0)
+  assert.equal(plain.lines.at(-1), RUNTIME_INFO)
+  assert.deepEqual(dockerCalls(bare.docker), [
+    ['version', '--format', '{{.Server.Version}}'],
+    imageId(image),
+    imageRun(image, 'claude'),
+    imageRun(image, 'gh'),
+  ])
+})
+
 const GIT_IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false']
 
 function git(cwd, ...args) {
@@ -1098,6 +1219,151 @@ test('boundaryProof under the host runtime returns nothing and calls no docker',
 
   assert.deepEqual(await boundaryProof(manifest, { script: 'exit 1' }), { lines: [], problems: [] })
   assert.deepEqual(docker.calls(), [])
+})
+
+// The host has no /run/rollout, so the canned services-held line looks for the
+// marker the fake writes next to its bin, the first entry of a container's PATH.
+const CANNED_HELD =
+  'if ls "${PATH%%:*}"/containers/*.ready >/dev/null 2>&1; then echo "probe services-held ok"; else echo "probe services-held fail no marker"; fi'
+
+function servicesProbes(lines = {}) {
+  return `${CANNED_HELD}\n${cannedProbes(lines)}`
+}
+
+// The words after the script of a proof's docker run.
+function scriptWords(args, script) {
+  return args.slice(args.indexOf(script) + 2)
+}
+
+// A rollout with the example's service, run with `entry` and answered for with
+// `behaviour`. Its image is on the machine, as preflight requires before the
+// proof. `state` adds to the fake daemon's answers.
+function proofDocker(tag, { entry = {}, behaviour = {}, state = {} } = {}) {
+  const images = [`rollout-agent:${tag}`, POSTGRES_IMAGE]
+
+  return servicesDocker(tag, { postgres: { ...postgresService(), ...entry } }, { images, services: { postgres: behaviour }, ...state })
+}
+
+const ALL_PASSED = [...BOUNDARY_PROBES, ...SERVICE_PROBES].map((probe) => `ok   boundary: ${probe.text}`)
+const SERVICES_GONE = 'ok   boundary: no service container is left after the proof'
+
+test('boundaryProof without services: one docker run with the ten words of the script, one docker stop and no other docker call', async () => {
+  const { docker, manifest } = dockerRollout()
+  const script = cannedProbes()
+
+  withMirror(manifest)
+
+  const { lines, problems } = await boundaryProof(manifest, { script })
+  const calls = dockerCalls(docker)
+  const words = scriptWords(calls[0], script)
+
+  assert.deepEqual(problems, [])
+  assert.deepEqual(
+    lines,
+    BOUNDARY_PROBES.map((probe) => `ok   boundary: ${probe.text}`),
+  )
+
+  assert.deepEqual(
+    calls.map((args) => args[0]),
+    ['run', 'stop'],
+  )
+
+  assert.equal(words.length, 10)
+  assert.deepEqual(words.slice(0, 4), [manifest.home, manifest.dir, manifest.repo.path, mirrorPath(manifest)])
+  assert.deepEqual(calls[1], ['stop', '-t', '10', values(calls[0], '--name')[0]])
+})
+
+test('boundaryProof with a service: the proof starts it through the runtime, reads it at probes-done, and proves its side of the boundary', async () => {
+  const { docker, manifest } = proofDocker('proof-one-service')
+  const script = servicesProbes()
+
+  withMirror(manifest)
+
+  const { lines, problems } = await boundaryProof(manifest, { script })
+  const calls = dockerCalls(docker)
+  const run = calls.find((args) => args[0] === 'run' && args[1] !== '--detach')
+  const { name, service } = runNames(docker)
+  const marker = calls.findIndex((args) => args[0] === 'exec')
+  const stop = calls.findIndex((args) => args[0] === 'stop')
+
+  assert.deepEqual(problems, [])
+  assert.deepEqual(lines, ALL_PASSED)
+  assert.ok(values(run, '-e').includes(`ROLLOUT_HOLD=${holdSeconds(servicesFor(manifest, 'gate'))}`))
+  assert.equal(scriptWords(run, script).length, 11)
+  assert.equal(run.at(-1), READY_MARKER)
+  assert.deepEqual(calls[marker], ['exec', name, 'touch', READY_MARKER])
+  assert.deepEqual(calls.slice(marker + 1, stop), [
+    ['inspect', '--format', '{{.Id}}', name],
+    stateArgs(service),
+    ['inspect', '--format', '{{json .HostConfig.NetworkMode}}', service],
+    ['inspect', '--format', '{{json .Mounts}}', service],
+    ['image', 'inspect', '--format', '{{json .Config.Volumes}}', POSTGRES_IMAGE],
+  ])
+
+  assert.deepEqual(calls.slice(stop), [
+    ['stop', '-t', '10', name],
+    ['rm', '--force', '--volumes', service],
+    ['ps', '--all', '--quiet', '--filter', `label=rollout.run=${name}`],
+  ])
+
+  assert.deepEqual(docker.containers(), [])
+  assert.deepEqual(scratchClones(manifest), [])
+})
+
+test('boundaryProof with a service: a network of its own or a bind mount fails services-network, and a volume its image declares passes', async () => {
+  const data = '/var/lib/postgresql/data'
+  const bridged = proofDocker('proof-bridge', { behaviour: { networkMode: 'bridge' } })
+  const bound = proofDocker('proof-bind', { behaviour: { mounts: [{ Type: 'bind', Source: '/srv/postgres', Destination: data }] } })
+  const declared = proofDocker('proof-volume', {
+    behaviour: { mounts: [{ Type: 'volume', Name: 'synthetic-volume', Destination: data }] },
+    state: { volumes: { [POSTGRES_IMAGE]: { [data]: {} } } },
+  })
+
+  const results = []
+
+  for (const { manifest } of [bridged, bound, declared]) {
+    withMirror(manifest)
+    results.push(await boundaryProof(manifest, { script: servicesProbes() }))
+  }
+
+  const network = SERVICE_PROBES.find((probe) => probe.name === 'services-network').text
+
+  assert.deepEqual(results[0].problems, ['boundary probe services-network: postgres has network mode bridge'])
+  assert.ok(results[0].lines.includes(`FAIL boundary: ${network} (postgres has network mode bridge)`), results[0].lines.join('\n'))
+  assert.deepEqual(results[1].problems, [`boundary probe services-network: postgres mounts ${data} (bind)`])
+  assert.deepEqual(results[2], { lines: ALL_PASSED, problems: [] })
+})
+
+test('boundaryProof with a service: a service container left after the proof fails services-gone and names it', async () => {
+  const { docker, manifest } = proofDocker('proof-stays', { behaviour: { stays: true } })
+
+  withMirror(manifest)
+
+  const { lines, problems } = await boundaryProof(manifest, { script: servicesProbes() })
+  const { service } = runNames(docker)
+
+  assert.deepEqual(problems, [`boundary probe services-gone: left ${service}`])
+  assert.equal(lines.at(-1), `FAIL boundary: no service container is left after the proof (left ${service})`)
+  assert.deepEqual(docker.containers(), [service])
+})
+
+test('boundaryProof with a service that never gets healthy: the one line with the reason of the runtime, then services-gone, and nothing left', async () => {
+  const { docker, manifest } = proofDocker('proof-never-healthy', {
+    entry: { startSeconds: 1 },
+    behaviour: { health: 'starting', log: STARTING_LOG },
+  })
+
+  withMirror(manifest)
+
+  const { lines, problems } = await boundaryProof(manifest, { script: servicesProbes() })
+
+  assert.equal(lines.length, 2)
+  assert.ok(lines[0].startsWith('FAIL boundary: the container ended before its probes ('), lines[0])
+  assert.ok(lines[0].includes('service postgres was not healthy after 1 s: LOG:'), lines[0])
+  assert.equal(lines[1], SERVICES_GONE)
+  assert.equal(problems.length, 1)
+  assert.deepEqual(docker.containers(), [])
+  assert.deepEqual(scratchClones(manifest), [])
 })
 
 const GUARD_COMMANDS = [
