@@ -174,6 +174,22 @@ policy:
 <span class="dim">#   memory: 4g</span>
 <span class="dim">#   cpus: 2</span>
 <span class="dim">#   pidsLimit: 512</span>
+<span class="dim">#   services:                      # what each implement, fix and verify run and ready and pre-verify command gets on localhost</span>
+<span class="dim">#     postgres:                    # runtime docker only, at most 8 services</span>
+<span class="dim">#       image: postgres:17-alpine  # never pulled: docker pull it first</span>
+<span class="dim">#       env:                       # test values, never a secret</span>
+<span class="dim">#         POSTGRES_USER: app</span>
+<span class="dim">#         POSTGRES_PASSWORD: app</span>
+<span class="dim">#         POSTGRES_DB: app</span>
+<span class="dim">#       health:</span>
+<span class="dim">#         command: pg_isready -h localhost -U app  # -h localhost waits for the server the tests reach</span>
+<span class="dim">#         intervalSeconds: 1</span>
+<span class="dim">#         timeoutSeconds: 2</span>
+<span class="dim">#         retries: 30</span>
+<span class="dim">#       startSeconds: 60           # how long the driver waits for healthy</span>
+<span class="dim">#       memory: 1g</span>
+<span class="dim">#       cpus: 1</span>
+<span class="dim">#       pidsLimit: 256</span>
 
 prs:
   - id: P1
@@ -1474,6 +1490,15 @@ prs:
                 <td><code>512</code></td>
                 <td>The most processes one container runs at once.</td>
               </tr>
+              <tr id="sandbox-services">
+                <td>services</td>
+                <td>mapping</td>
+                <td><code>{}</code></td>
+                <td>
+                  Under <code>docker</code> only: the containers each implement, fix and verify run and each ready and pre-verify command
+                  gets next to it, such as a database its tests need. See <a href="#services">Services</a>.
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -1554,6 +1579,159 @@ prs:
           <li>
             <strong>Switching runtimes.</strong> A fix cannot resume a session started under the other runtime, because the session lives in
             the other home. The resume finds no session, and the driver starts a fresh implementer in the same clone.
+          </li>
+        </ul>
+
+        <h3 id="services">Services <a class="anchor" href="#services" aria-label="Link to this section">#</a></h3>
+
+        <p>
+          Under <code>runtime: docker</code>, <code>services</code> names images the driver starts next to a run's container. A service
+          shares the run's network, so it answers on <code>localhost</code> at the port its image listens on, as a CI job's service
+          container does. The run's command starts once every service is healthy. Implement, fix and verify runs and every ready and
+          pre-verify command get every service. <code>repo.install</code>, the driver's git, the brief writer and reviewer, and the delegate
+          get none. A manifest names at most 8 services. Loading refuses services under the host runtime, because there every run shares the
+          host's network, so every PR would share one port and one database.
+        </p>
+
+        <pre><code>sandbox:
+  runtime: docker
+  services:
+    postgres:
+      image: postgres:17-alpine
+      env:
+        POSTGRES_USER: app
+        POSTGRES_PASSWORD: app
+        POSTGRES_DB: app
+      health:
+        command: pg_isready -h localhost -U app
+        intervalSeconds: 1
+        timeoutSeconds: 2
+        retries: 30
+      startSeconds: 60
+      memory: 1g
+      cpus: 1
+      pidsLimit: 256</code></pre>
+
+        <div class="scroll">
+          <table class="fields">
+            <thead>
+              <tr>
+                <th>field</th>
+                <th>type</th>
+                <th>default</th>
+                <th>required</th>
+                <th>meaning</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr id="service-name">
+                <td>the name</td>
+                <td>string</td>
+                <td>–</td>
+                <td>yes</td>
+                <td>
+                  The key of the entry, such as <code>postgres</code>: a lowercase letter, then up to 30 lowercase letters, digits and
+                  hyphens. It goes into the name of the service's container.
+                </td>
+              </tr>
+              <tr id="service-image">
+                <td>image</td>
+                <td>image reference</td>
+                <td>–</td>
+                <td>yes</td>
+                <td>
+                  The image the service runs, by tag or digest, with no whitespace and no leading <code>-</code>. The driver never pulls it,
+                  so <code>docker pull</code> it first.
+                </td>
+              </tr>
+              <tr id="service-env">
+                <td>env</td>
+                <td>mapping of variable names to values</td>
+                <td><code>{}</code></td>
+                <td>no</td>
+                <td>
+                  The variables the service starts with. A value is a string, a number or a boolean. A number or a boolean becomes its text,
+                  so quote a value whose exact text matters: <code>1.10</code> becomes <code>1.1</code>. <code>PATH</code>,
+                  <code>HOME</code> and every name that starts with <code>DOCKER_</code> are refused. The docker client gets the values in
+                  its own environment, where these names would change which <code>docker</code> runs, its config or its daemon.
+                </td>
+              </tr>
+              <tr id="service-health-command">
+                <td>health.command</td>
+                <td>string</td>
+                <td>–</td>
+                <td>yes</td>
+                <td>
+                  The health check. Docker runs it with the shell of the service's container, and the service is <code>healthy</code> once
+                  it exits 0. It must check the server the tests reach, see below.
+                </td>
+              </tr>
+              <tr id="service-health-intervalSeconds">
+                <td>health.intervalSeconds</td>
+                <td>positive integer</td>
+                <td><code>2</code></td>
+                <td>no</td>
+                <td>The seconds between two checks.</td>
+              </tr>
+              <tr id="service-health-timeoutSeconds">
+                <td>health.timeoutSeconds</td>
+                <td>positive integer</td>
+                <td><code>5</code></td>
+                <td>no</td>
+                <td>The seconds one check may take before it counts as failed.</td>
+              </tr>
+              <tr id="service-health-retries">
+                <td>health.retries</td>
+                <td>positive integer</td>
+                <td><code>30</code></td>
+                <td>no</td>
+                <td>The failed checks in a row after which Docker marks the service <code>unhealthy</code>.</td>
+              </tr>
+              <tr id="service-startSeconds">
+                <td>startSeconds</td>
+                <td>positive integer</td>
+                <td><code>60</code></td>
+                <td>no</td>
+                <td>How long the driver waits for the service to be <code>healthy</code>.</td>
+              </tr>
+              <tr id="service-memory">
+                <td>memory</td>
+                <td>size</td>
+                <td><code>1g</code></td>
+                <td>no</td>
+                <td>
+                  The memory limit of the service's container, a whole number with <code>k</code>, <code>m</code> or <code>g</code>, as
+                  <a href="#sandbox-memory"><code>sandbox.memory</code></a
+                  >.
+                </td>
+              </tr>
+              <tr id="service-cpus">
+                <td>cpus</td>
+                <td>positive number</td>
+                <td><code>1</code></td>
+                <td>no</td>
+                <td>The CPU limit of the service's container.</td>
+              </tr>
+              <tr id="service-pidsLimit">
+                <td>pidsLimit</td>
+                <td>positive integer</td>
+                <td><code>256</code></td>
+                <td>no</td>
+                <td>The most processes the service's container runs at once.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <ul>
+          <li>
+            <strong>Check the server the tests reach.</strong> The official PostgreSQL image runs a first server on its socket while it sets
+            up, and <code>pg_isready</code> without <code>-h</code> reports that one as ready. <code>pg_isready -h localhost</code> waits
+            for the server the tests will reach.
+          </li>
+          <li>
+            <strong>No secrets.</strong> <code>env</code> is no place for a secret. The manifest is a plain file, and an agent with a
+            database superuser can read what the service was started with.
           </li>
         </ul>
 
@@ -1793,7 +1971,13 @@ prs:
             <code>docker</code>, <code>image</code>, a tag without whitespace, <code>oauthTokenFile</code>, a path that is not empty,
             <code>allowedDomains</code>, a list of host names, <code>passEnv</code>, a list of variable names that the runtime does not set
             and that do not start with <code>ROLLOUT_</code>, <code>memory</code>, a size such as <code>4g</code> or <code>512m</code>,
-            <code>cpus</code>, a positive number, and <code>pidsLimit</code>, a positive integer.
+            <code>cpus</code>, a positive number, <code>pidsLimit</code>, a positive integer, and <code>services</code>.
+          </li>
+          <li>
+            <code>sandbox.services</code>, when set, is a mapping of at most 8 entries, and it has an entry only under
+            <code>sandbox.runtime: docker</code>. Each name is a lowercase letter, then up to 30 lowercase letters, digits and hyphens. Each
+            entry has <code>image</code> and <code>health.command</code>, no key but those of <a href="#services">Services</a>, and each
+            value by the rule of its row there.
           </li>
           <li>
             Under <code>sandbox.runtime: docker</code>, <code>sandbox.oauthTokenFile</code> or <code>ANTHROPIC_API_KEY</code> in

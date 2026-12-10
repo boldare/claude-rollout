@@ -126,6 +126,25 @@ policy:
 #   memory: 4g
 #   cpus: 2
 #   pidsLimit: 512
+#   # The containers each implement, fix and verify run and each ready and pre-verify command gets on localhost.
+#   # docker only, and never pulled, so `docker pull` each image first. env holds test values, never a secret.
+#   # -h localhost waits for the server the tests reach, not the one the image runs while it sets up.
+#   services:
+#     postgres:
+#       image: postgres:17-alpine
+#       env:
+#         POSTGRES_USER: app
+#         POSTGRES_PASSWORD: app
+#         POSTGRES_DB: app
+#       health:
+#         command: pg_isready -h localhost -U app
+#         intervalSeconds: 1
+#         timeoutSeconds: 2
+#         retries: 30
+#       startSeconds: 60
+#       memory: 1g
+#       cpus: 1
+#       pidsLimit: 256
 
 prs:
   - id: P1
