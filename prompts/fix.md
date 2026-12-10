@@ -2,7 +2,7 @@ Message from the rollout driver about PR {{id}} ("{{title}}"), reason: **{{reaso
 
 {{note}}
 
-Current PR: {{pr}}. Current PR head on GitHub: {{head}}.
+Current PR: {{pr}}. Current PR head on GitHub: {{head}}.{{services}}
 
 Continue with the same protocol you were given at the start of this session (the brief is in your first message): fix what is needed, verify locally (step 3), commit and push to `{{branch}}` only, wait for CI on the new head (step 6), run the self-check (step 7) and finish with a fresh structured report: READY with the new `headSha`, or BLOCKED.
 

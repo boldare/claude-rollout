@@ -40,6 +40,31 @@ sed -i "s/^agent:x:[0-9]*:/agent:x:$gid:/" /etc/group
 git config --system --add safe.directory "$PWD"
 git config --system credential.helper '!gh auth git-credential'
 
+# The driver creates the marker with docker exec once every service of the run is healthy.
+ready=/run/rollout/services-ready
+hold="${ROLLOUT_HOLD:-}"
+
+if [ -n "$hold" ]; then
+  case "$hold" in
+    *[!0-9]*)
+      echo 'entrypoint: ROLLOUT_HOLD must be a number' >&2
+      exit 1
+      ;;
+  esac
+
+  # -gt, because a second that has already begun counts: the wait is never shorter than the hold.
+  deadline=$(($(date +%s) + hold))
+
+  while [ ! -e "$ready" ]; do
+    if [ "$(date +%s)" -gt "$deadline" ]; then
+      echo "entrypoint: the services were not ready after $hold s" >&2
+      exit 70
+    fi
+
+    sleep 1
+  done
+fi
+
 # Each passed variable becomes a NAME=value word before the command, for env
 # below. The command word never contains `=`, so env runs it unchanged.
 set -f

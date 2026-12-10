@@ -154,6 +154,8 @@ export interface LoopContext {
   liveChildren: () => number
   recordProcess: (data: LoopLedger['data'], run: string, recorded: RecordedProcess) => void
   endProcess: (run: string, recorded: RecordedProcess) => Promise<ProcessEnd>
+  // Removes the containers labelled with the rollout directory. Rejects with Docker's error.
+  sweepServices: () => Promise<unknown>
   sleep: (ms: number) => Promise<unknown>
   pid: number
 
@@ -687,10 +689,23 @@ async function endOutlivedRuns(context: LoopContext): Promise<void> {
   }
 }
 
+// The services that runs of a driver that is gone left behind. A failed sweep never stops the start, because
+// the next start sweeps again.
+async function removeLeftServices(context: LoopContext): Promise<void> {
+  const { say } = context
+
+  try {
+    await context.sweepServices()
+  } catch (error) {
+    say('-', 'services-sweep-failed', { error: messageOf(error).slice(0, 300) })
+  }
+}
+
 export async function start(context: LoopContext): Promise<void> {
   const { manifest, ledger, github, say, now } = context
 
   await endOutlivedRuns(context)
+  await removeLeftServices(context)
 
   for (const pr of manifest.all) {
     const role = transitions.recoverRun(ledger.prs[pr.id], { refund: true, at: now() })
