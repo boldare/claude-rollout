@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { parse, stringify } from 'yaml'
 import { loadManifest, validateManifest } from '../lib/manifest.mjs'
 import { makeRollout } from './fixtures.mjs'
+import { postgresService, servicesRollout } from './fixtures.mjs'
 
 const base = {
   rollout: 'demo',
@@ -901,6 +902,7 @@ test('loadManifest: the host runtime with the default image, token, hosts and li
     memory: '4g',
     cpus: 2,
     pidsLimit: 512,
+    services: {},
   })
 })
 
@@ -1003,4 +1005,264 @@ test('loadManifest: under Docker the token file resolves against the rollout dir
   chmodSync(token, 0o600)
   assert.equal(loadManifest(dir).sandbox.oauthTokenFile, token)
   assert.equal(loadManifest(withSandbox({ oauthTokenFile: '~/tokens/claude' })).sandbox.oauthTokenFile, join(homedir(), 'tokens', 'claude'))
+})
+
+const LOADED_POSTGRES = {
+  image: 'postgres:17-alpine',
+  env: { POSTGRES_USER: 'app', POSTGRES_PASSWORD: 'app', POSTGRES_DB: 'app' },
+  health: { command: 'pg_isready -h localhost -U app', intervalSeconds: 1, timeoutSeconds: 2, retries: 30 },
+  startSeconds: 60,
+  memory: '1g',
+  cpus: 1,
+  pidsLimit: 256,
+}
+
+const SERVICES_NOT_MAPPING = 'sandbox.services must be a mapping of service names to their entries'
+const SERVICE_IMAGE =
+  'sandbox.services.postgres.image must be an image reference with no whitespace that does not start with -, such as postgres:17-alpine'
+
+const SERVICES_ON_HOST =
+  "sandbox.services needs sandbox.runtime docker: under the host runtime every run shares the host's network, so every PR would share one port and one database"
+
+function serviceNameError(name) {
+  return `sandbox.services: ${name} is not a service name: a lowercase letter, then up to 30 lowercase letters, digits and hyphens`
+}
+
+function dockerClientError(name) {
+  return `sandbox.services.postgres.env: ${name} is a variable of the docker client, which gets the values in its own environment`
+}
+
+// The example service with these keys over it. A key given as undefined is left out, as when the file lacks it.
+function postgresWith(fields) {
+  const service = { ...postgresService(), ...fields }
+
+  return { postgres: Object.fromEntries(Object.entries(service).filter(([, value]) => value !== undefined)) }
+}
+
+// The example's health with these keys over it, left out as in postgresWith.
+function healthWith(fields) {
+  const health = { ...postgresService().health, ...fields }
+
+  return postgresWith({ health: Object.fromEntries(Object.entries(health).filter(([, value]) => value !== undefined)) })
+}
+
+// These many copies of the example, named db-1, db-2 and so on.
+function manyServices(count) {
+  return Object.fromEntries(Array.from({ length: count }, (_, i) => [`db-${i + 1}`, postgresService()]))
+}
+
+// Under the Docker runtime with a Claude sign-in and an agent token, so only the errors of services are left.
+function serviceErrors(services) {
+  const withToken = (raw) => ({ ...raw, repo: { ...raw.repo, agentToken: '~/agent-token' } })
+
+  return sandboxErrors({ runtime: 'docker', passEnv: ['ANTHROPIC_API_KEY'], services }, withToken)
+}
+
+test('loadManifest: the example service loads as it is written', () => {
+  assert.deepEqual(loadManifest(servicesRollout()).sandbox.services, {
+    postgres: {
+      image: 'postgres:17-alpine',
+      env: { POSTGRES_USER: 'app', POSTGRES_PASSWORD: 'app', POSTGRES_DB: 'app' },
+      health: { command: 'pg_isready -h localhost -U app', intervalSeconds: 1, timeoutSeconds: 2, retries: 30 },
+      startSeconds: 60,
+      memory: '1g',
+      cpus: 1,
+      pidsLimit: 256,
+    },
+  })
+})
+
+test('loadManifest: a service with only image and health.command gets every default', () => {
+  const services = { postgres: { image: 'postgres:17-alpine', health: { command: 'pg_isready -h localhost -U app' } } }
+
+  assert.deepEqual(loadManifest(servicesRollout(services)).sandbox.services.postgres, {
+    image: 'postgres:17-alpine',
+    env: {},
+    health: { command: 'pg_isready -h localhost -U app', intervalSeconds: 2, timeoutSeconds: 5, retries: 30 },
+    startSeconds: 60,
+    memory: '1g',
+    cpus: 1,
+    pidsLimit: 256,
+  })
+})
+
+test('loadManifest: a number or a boolean in a service env loads as its text', () => {
+  const services = postgresWith({ env: { PGPORT: 5432, FEATURE_ON: true, FEATURE_OFF: false, POSTGRES_DB: 'app' } })
+
+  assert.deepEqual(loadManifest(servicesRollout(services)).sandbox.services.postgres.env, {
+    PGPORT: '5432',
+    FEATURE_ON: 'true',
+    FEATURE_OFF: 'false',
+    POSTGRES_DB: 'app',
+  })
+})
+
+test('loadManifest: services load in file order', () => {
+  const services = { zeta: postgresService(), alpha: postgresService(), mid: postgresService() }
+
+  assert.deepEqual(Object.keys(loadManifest(servicesRollout(services)).sandbox.services), ['zeta', 'alpha', 'mid'])
+})
+
+test('loadManifest: each load gets a new services mapping, with new entries, env and health', () => {
+  const dir = servicesRollout()
+  const first = loadManifest(dir).sandbox.services
+  const second = loadManifest(dir).sandbox.services
+
+  assert.notEqual(first, second)
+  assert.notEqual(first.postgres, second.postgres)
+  assert.notEqual(first.postgres.env, second.postgres.env)
+  assert.notEqual(first.postgres.health, second.postgres.health)
+
+  first.postgres.image = 'postgres:16-alpine'
+  first.postgres.env.POSTGRES_USER = 'other'
+  first.postgres.health.retries = 1
+  first.cache = { ...first.postgres }
+  assert.deepEqual(second, { postgres: LOADED_POSTGRES })
+  assert.deepEqual(loadManifest(dir).sandbox.services, { postgres: LOADED_POSTGRES })
+
+  const bare = loadManifest(makeRollout()).sandbox.services
+
+  bare.postgres = LOADED_POSTGRES
+  assert.deepEqual(loadManifest(makeRollout()).sandbox.services, {})
+})
+
+test('validateManifest: sandbox.services is a mapping of at most 8 named entries, each with valid keys and values', () => {
+  const longest = `a${'b'.repeat(30)}`
+  const tooLong = `a${'b'.repeat(31)}`
+  const interval = (value) => healthWith({ intervalSeconds: value })
+  const timeout = (value) => healthWith({ timeoutSeconds: value })
+  const retries = (value) => healthWith({ retries: value })
+  const start = (value) => postgresWith({ startSeconds: value })
+  const healthKeyError = (key) => `sandbox.services.postgres.health.${key} must be a positive integer`
+  const envValueError = (name) => `sandbox.services.postgres.env.${name} must be a string, a number or a boolean`
+
+  const cases = [
+    [manyServices(8), []],
+    [manyServices(9), ['sandbox.services has 9 services, and a run gets at most 8']],
+    [{ [longest]: postgresService() }, []],
+    [{ [tooLong]: postgresService() }, [serviceNameError(tooLong)]],
+    [{ Postgres: postgresService() }, [serviceNameError('Postgres')]],
+    [{ '1postgres': postgresService() }, [serviceNameError('1postgres')]],
+    [{ postgres_main: postgresService() }, [serviceNameError('postgres_main')]],
+    [null, [SERVICES_NOT_MAPPING]],
+    [[], [SERVICES_NOT_MAPPING]],
+    ['postgres', [SERVICES_NOT_MAPPING]],
+    [{ postgres: 'postgres:17-alpine' }, ['sandbox.services.postgres must be a mapping with image and health']],
+    [{ postgres: null }, ['sandbox.services.postgres must be a mapping with image and health']],
+    [postgresWith({ ports: ['5432:5432'] }), ['sandbox.services.postgres: unknown key ports']],
+    [healthWith({ startPeriod: 10 }), ['sandbox.services.postgres.health: unknown key startPeriod']],
+    [postgresWith({ image: undefined }), ['sandbox.services.postgres.image is required']],
+    [postgresWith({ image: null }), [SERVICE_IMAGE]],
+    [postgresWith({ image: 'postgres 17' }), [SERVICE_IMAGE]],
+    [postgresWith({ image: '-postgres' }), [SERVICE_IMAGE]],
+    [postgresWith({ image: 17 }), [SERVICE_IMAGE]],
+    [postgresWith({ image: 'postgres@sha256:0123abcd' }), []],
+    [postgresWith({ env: undefined }), []],
+    [postgresWith({ env: null }), ['sandbox.services.postgres.env must be a mapping of variable names to values']],
+    [postgresWith({ env: [] }), ['sandbox.services.postgres.env must be a mapping of variable names to values']],
+    [postgresWith({ env: { '1PASSWORD': 'app' } }), ['sandbox.services.postgres.env: 1PASSWORD is not a variable name']],
+    [
+      postgresWith({ env: { PATH: 'app', HOME: 'app', DOCKER_HOST: 'app' } }),
+      [dockerClientError('PATH'), dockerClientError('HOME'), dockerClientError('DOCKER_HOST')],
+    ],
+    [postgresWith({ env: { POSTGRES_USER: null } }), [envValueError('POSTGRES_USER')]],
+    [postgresWith({ env: { POSTGRES_USER: ['app'] } }), [envValueError('POSTGRES_USER')]],
+    [postgresWith({ env: { POSTGRES_USER: { name: 'app' } } }), [envValueError('POSTGRES_USER')]],
+    [postgresWith({ env: { PGPORT: Infinity } }), [envValueError('PGPORT')]],
+    [postgresWith({ env: { PGPORT: 5432, FEATURE_ON: true } }), []],
+    [postgresWith({ health: undefined }), ['sandbox.services.postgres.health.command is required']],
+    [postgresWith({ health: null }), ['sandbox.services.postgres.health must be a mapping with command']],
+    [postgresWith({ health: 'pg_isready' }), ['sandbox.services.postgres.health must be a mapping with command']],
+    [healthWith({ command: undefined }), ['sandbox.services.postgres.health.command is required']],
+    [healthWith({ command: '' }), ['sandbox.services.postgres.health.command must be a non-empty string']],
+    [healthWith({ command: '   ' }), ['sandbox.services.postgres.health.command must be a non-empty string']],
+    [healthWith({ command: null }), ['sandbox.services.postgres.health.command must be a non-empty string']],
+    [interval(0), [healthKeyError('intervalSeconds')]],
+    [interval(1.5), [healthKeyError('intervalSeconds')]],
+    [timeout(0), [healthKeyError('timeoutSeconds')]],
+    [timeout(1.5), [healthKeyError('timeoutSeconds')]],
+    [retries(0), [healthKeyError('retries')]],
+    [retries(1.5), [healthKeyError('retries')]],
+    [start(0), ['sandbox.services.postgres.startSeconds must be a positive integer']],
+    [start(1.5), ['sandbox.services.postgres.startSeconds must be a positive integer']],
+    [start(null), ['sandbox.services.postgres.startSeconds must be a positive integer']],
+    [postgresWith({ memory: '1' }), ['sandbox.services.postgres.memory must be a size such as 4g or 512m']],
+    [postgresWith({ cpus: 0 }), ['sandbox.services.postgres.cpus must be a positive number']],
+    [postgresWith({ pidsLimit: 0 }), ['sandbox.services.postgres.pidsLimit must be a positive integer']],
+    [postgresWith({ memory: '512m', cpus: 0.5, pidsLimit: 64 }), []],
+    [{}, []],
+  ]
+
+  for (const [services, errors] of cases) {
+    assert.deepEqual(serviceErrors(services), errors, JSON.stringify(services))
+  }
+})
+
+test('validateManifest: the errors of services come in a fixed order, entry by entry and key by key', () => {
+  const messy = {
+    image: 'redis 7',
+    ports: [6379],
+    env: { HOME: null, '2CACHE': 'app' },
+    health: { startPeriod: 5, command: '', retries: 0 },
+    startSeconds: 0,
+    memory: 'big',
+    cpus: -1,
+    pidsLimit: 1.5,
+    volumes: [],
+  }
+
+  const services = { Cache: messy, postgres: 'postgres:17-alpine', ...manyServices(7) }
+
+  assert.deepEqual(serviceErrors(services), [
+    'sandbox.services has 9 services, and a run gets at most 8',
+    'sandbox.services: Cache is not a service name: a lowercase letter, then up to 30 lowercase letters, digits and hyphens',
+    'sandbox.services.Cache: unknown key ports',
+    'sandbox.services.Cache: unknown key volumes',
+    'sandbox.services.Cache.image must be an image reference with no whitespace that does not start with -, such as postgres:17-alpine',
+    'sandbox.services.Cache.env: HOME is a variable of the docker client, which gets the values in its own environment',
+    'sandbox.services.Cache.env.HOME must be a string, a number or a boolean',
+    'sandbox.services.Cache.env: 2CACHE is not a variable name',
+    'sandbox.services.Cache.health: unknown key startPeriod',
+    'sandbox.services.Cache.health.command must be a non-empty string',
+    'sandbox.services.Cache.health.retries must be a positive integer',
+    'sandbox.services.Cache.startSeconds must be a positive integer',
+    'sandbox.services.Cache.memory must be a size such as 4g or 512m',
+    'sandbox.services.Cache.cpus must be a positive number',
+    'sandbox.services.Cache.pidsLimit must be a positive integer',
+    'sandbox.services.postgres must be a mapping with image and health',
+  ])
+
+  assert.deepEqual(sandboxErrors({ runtime: 'host', services: { postgres: { image: 'postgres:17-alpine' } } }), [
+    'sandbox.services.postgres.health.command is required',
+    SERVICES_ON_HOST,
+  ])
+})
+
+test('validateManifest: services need the Docker runtime, and an empty mapping is fine under the host one', () => {
+  assert.deepEqual(sandboxErrors({ runtime: 'host', services: { postgres: postgresService() } }), [SERVICES_ON_HOST])
+  assert.deepEqual(sandboxErrors({ services: { postgres: postgresService() } }), [SERVICES_ON_HOST])
+  assert.deepEqual(sandboxErrors({ runtime: 'host', services: {} }), [])
+  assert.deepEqual(sandboxErrors({ services: {} }), [])
+})
+
+test('validateManifest: never throws, whatever the type of services, an entry, its env or its health', () => {
+  const values = [null, 0, 1.5, '', 'postgres', true, [], ['postgres'], {}, { command: 'pg_isready' }]
+
+  for (const value of values) {
+    for (const services of [value, { postgres: value }, postgresWith({ env: value }), postgresWith({ health: value })]) {
+      assert.doesNotThrow(() => serviceErrors(services), JSON.stringify(services))
+    }
+
+    assert.doesNotThrow(() => serviceErrors(postgresWith({ env: { POSTGRES_USER: value } })), JSON.stringify(value))
+    assert.doesNotThrow(() => serviceErrors(healthWith({ command: value })), JSON.stringify(value))
+  }
+})
+
+test('loadManifest: a broken service fails to load with its message', () => {
+  const dir = servicesRollout(postgresWith({ image: '-postgres' }))
+
+  assert.throws(
+    () => loadManifest(dir),
+    (error) => error.message === `invalid manifest:\n- ${SERVICE_IMAGE}`,
+  )
 })

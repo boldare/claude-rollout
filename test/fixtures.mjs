@@ -673,6 +673,39 @@ export function makeRollout(overrides = {}) {
   return dir
 }
 
+// The raw manifest entry of the example service in docs/manifest.html and examples/manifest.yaml.
+export function postgresService() {
+  return {
+    image: 'postgres:17-alpine',
+    env: { POSTGRES_USER: 'app', POSTGRES_PASSWORD: 'app', POSTGRES_DB: 'app' },
+    health: { command: 'pg_isready -h localhost -U app', intervalSeconds: 1, timeoutSeconds: 2, retries: 30 },
+    startSeconds: 60,
+    memory: '1g',
+    cpus: 1,
+    pidsLimit: 256,
+  }
+}
+
+// A rollout under the Docker runtime with these services. ANTHROPIC_API_KEY in passEnv lets it load with no
+// token file, and the pinned image keeps a test from asking the machine's claude for a version.
+export function servicesRollout(services = { postgres: postgresService() }, sandbox = {}) {
+  const dir = makeRollout()
+  const file = join(dir, 'manifest.yaml')
+  const raw = parse(readFileSync(file, 'utf8'))
+  const repo = { ...raw.repo, agentToken: join(dir, 'agent-token') }
+
+  writeFileSync(
+    file,
+    stringify({
+      ...raw,
+      repo,
+      sandbox: { runtime: 'docker', image: 'rollout-agent:test', passEnv: ['ANTHROPIC_API_KEY'], services, ...sandbox },
+    }),
+  )
+
+  return dir
+}
+
 // The script never reads stdin: sh() leaves it open when it has no input,
 // so a read would hang.
 function fakeTool(tool) {
