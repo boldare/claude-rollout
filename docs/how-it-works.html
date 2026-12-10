@@ -102,10 +102,12 @@
             start ends the agent process of every run with no end. On the host it signals the run's process group, and only while the pid
             still has the start time the run recorded. A pid with another start time is left alone. Under Docker it removes the run's
             container with <code>docker rm --force</code>. Each such run logs <code>outlived-process</code> with its outcome, and a process
-            the start could not end notifies you. An implementer or fixer then continues its own session, a verifier starts over and an
-            unfinished brief is written again. A stop kills running ready and pre-verify commands and their children the same way and drops
-            their results. The next run cleans what they left in the worktree, then runs them again. Commands that passed are kept in the
-            ledger for their head and their lists, so a restart does not run them again on that head.
+            the start could not end notifies you. Under Docker, after ending those runs and before any run starts, the start removes every
+            container labelled with the rollout directory, which sweeps the <a href="#run-services">services</a> an earlier driver left. A
+            failed sweep logs <code>services-sweep-failed</code>, and the start goes on. An implementer or fixer then continues its own
+            session, a verifier starts over and an unfinished brief is written again. A stop kills running ready and pre-verify commands and
+            their children the same way and drops their results. The next run cleans what they left in the worktree, then runs them again.
+            Commands that passed are kept in the ledger for their head and their lists, so a restart does not run them again on that head.
           </li>
         </ul>
 
@@ -1409,6 +1411,21 @@
   -v &lt;clone&gt;:&lt;clone&gt; -v &lt;skill&gt;:&lt;skill&gt;:ro -v &lt;home&gt;:/home/agent -w &lt;clone&gt; \
   -e HOST_UID=… -e HOST_GID=… -e ALLOWED_DOMAINS=… -e ROLLOUT_ENV=… -e GH_TOKEN -e … \
   &lt;image&gt; claude -p …</code></pre>
+
+        <p id="run-services">
+          A run with <a href="manifest.html#services">services</a> starts its own container first, with <code>ROLLOUT_HOLD</code> set to the
+          sum of their <code>startSeconds</code> plus 30. Its entrypoint sets the firewall, then waits as root for a marker, and exits 70 if
+          the marker never comes. The driver waits until the container runs. Then it starts each service in the manifest's order and waits
+          for it to be <code>healthy</code> before the next. It then releases the command with
+          <code>docker exec … touch /run/rollout/services-ready</code>. The wait counts toward the run's timeout and its stall watch. The
+          run did not start when a service's <code>docker run</code> fails, or the service ends, turns <code>unhealthy</code> or is not
+          healthy after its <code>startSeconds</code>. Its containers then go, and the reason names the service and ends with its log, or
+          with Docker's error when its <code>docker run</code> failed. <a href="#failures">Failures and recovery</a> says what follows for
+          an agent run and for a command. However a run ends, its services are removed with <code>docker rm --force --volumes</code> before
+          the run counts as ended. A removal that fails or takes over 15 s is left to the next sweep. An image without the label
+          <code>rollout.entrypoint</code> 2 or later does not start a run with services: run
+          <a href="commands.html#cmd-sandbox"><code>sandbox build</code></a> again.
+        </p>
 
         <dl class="kv">
           <dt>Environment</dt>

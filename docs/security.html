@@ -120,7 +120,9 @@
                 the prompts, is read-only.
               </li>
             </ul>
-            Under Docker, <a href="commands.html#cmd-preflight"><code>rollout preflight --live</code></a> proves this boundary.
+            A run's services each get a container of their own next to the run's, see <a href="#services">A run's services</a>. Under
+            Docker, <a href="commands.html#cmd-preflight"><code>rollout preflight --live</code></a> proves this boundary, and with services
+            their side of it too.
           </li>
           <li>
             <strong>The bot account's GitHub role and the rulesets.</strong> The bot has the Write role and no bypass. A merge needs a
@@ -170,6 +172,42 @@
             not model gets past it. A container has no stored gh login and no keyring to fall back to.
           </p>
         </div>
+
+        <h3 id="services">A run's services</h3>
+
+        <p>
+          With <a href="manifest.html#services"><code>sandbox.services</code></a
+          >, the driver starts each service's container next to the run's container, in that container's network namespace and behind its
+          firewall. The service answers on <code>localhost</code>. Its container has no mount and no token. Its only variables are its
+          entry's <code>env</code>, passed by name and never on the command line. <a href="manifest.html#services">Services</a> says why
+          <code>env</code> holds no secret. It has the five capabilities <code>CHOWN</code>, <code>DAC_OVERRIDE</code>, <code>FOWNER</code>,
+          <code>SETGID</code> and <code>SETUID</code>, with no <code>NET_ADMIN</code> and no <code>NET_RAW</code>. It runs with
+          <code>no-new-privileges</code> and its own memory, CPU and process limits, with no <code>--publish</code> and no
+          <code>--privileged</code>. When the run ends it is removed with its volumes. A removal that fails is left to the sweep at the
+          driver's next start.
+        </p>
+
+        <p>The boundary, stated plainly:</p>
+
+        <ul>
+          <li>
+            An agent can make a service run code, for example through a database superuser. That code runs as the service's user in the
+            service's container: no mount, no token, the same firewall, its own limits.
+          </li>
+          <li>
+            A service may run as root in its own container. That root has five capabilities and no <code>NET_ADMIN</code>. The agent's own
+            container is stricter: a user with no capability at all.
+          </li>
+          <li>
+            A service's port is open to the run's container and to any other container on the Docker network that can reach the run's
+            container. The firewall limits what leaves a run's container, not what enters it. Another run cannot reach it, because its own
+            firewall refuses the connection.
+          </li>
+          <li>Two services of one rollout cannot listen on the same port. They share one namespace.</li>
+          <li>
+            The images are whatever the tags name on the machine. The driver never pulls, so a tag changes only when a person pulls it.
+          </li>
+        </ul>
 
         <h2 id="gate">The driver's gate <a class="anchor" href="#gate" aria-label="Link to this section">#</a></h2>
 
@@ -706,7 +744,7 @@
             seatbelts. Under <code>sandbox.runtime: docker</code> the container is the sandbox and the guard is the layer inside it.
             <code>rollout preflight --live</code> proves in a real headless agent that the guard refuses a merge, a push to
             <code>main</code>, a publish and a <code>gh api</code> write. Under Docker it proves the container's boundary before it proves
-            the guard.
+            the guard, and with services their side of the boundary too.
           </p>
           <p>
             The hook has a 30 s timeout. Claude Code runs a command whose hook timed out, so a timeout is the one failure of the guard that
@@ -930,7 +968,7 @@
           </li>
           <li>
             Run <a href="commands.html#cmd-preflight"><code>rollout preflight --live</code></a> before the first run. It proves the guard in
-            a real headless agent. Under Docker it proves the container's boundary first.
+            a real headless agent. Under Docker it proves the container's boundary first, and with services their side of it too.
           </li>
           <li>
             Review the workflow files that <a href="commands.html#cmd-card"><code>rollout card</code></a> flags before you approve a PR.

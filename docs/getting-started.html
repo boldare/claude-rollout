@@ -294,6 +294,15 @@ chmod 600 ~/.config/rollout/claude-token</code></pre>
                 needs room for <code>policy.concurrency</code> containers.
               </li>
               <li>Run <code>sandbox build</code> again after <code>claude</code> updates.</li>
+              <li>
+                With <a href="manifest.html#services"><code>sandbox.services</code></a
+                >, <code>docker pull</code> each service's image first, such as <code>docker pull postgres:17-alpine</code>. The driver
+                never pulls, and preflight fails on a missing image.
+              </li>
+              <li>
+                After upgrading to this version, run <code>sandbox build</code> again before a first run with services. A run with services
+                needs the image's <code>rollout.entrypoint=2</code> label.
+              </li>
             </ul>
           </li>
           <li>
@@ -330,7 +339,8 @@ node $R preflight --dir ~/.rollouts/my-lib-1.2.0 --live</code></pre>
               The first checks your tools, both GitHub identities and the repository settings. <code>--live</code> also starts a real
               headless agent with a small model and makes sure the guard refuses a merge, a push to <code>main</code>, a publish and a merge
               through the API. It is also the only check that proves your Claude login works. Under <code>sandbox.runtime: docker</code>,
-              <code>--live</code> first proves the container's boundary and then runs its agent in a container.
+              <code>--live</code> first proves the container's boundary and then runs its agent in a container. With services it also starts
+              them next to the proof's container and proves their side of the boundary.
             </p>
           </li>
           <li>
