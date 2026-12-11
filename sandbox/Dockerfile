@@ -30,7 +30,8 @@ RUN usermod -l agent -d /home/agent -m node && groupmod -n agent node
 # The agents' npm config. It lives in the image, so the runtime never writes into a home an agent controls.
 RUN mkdir -p /etc/rollout && install -m 644 /dev/null /etc/rollout/npmrc
 
-# Where the driver marks a run's services ready. It belongs to root, so the agent can never create the marker.
+# Where the entrypoint marks the firewall set and the driver marks a run's services ready. It belongs to root,
+# so the agent can never create either marker.
 RUN mkdir -p /run/rollout && chmod 755 /run/rollout
 
 COPY entrypoint.sh init-firewall.sh /usr/local/bin/

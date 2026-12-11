@@ -42,6 +42,9 @@ git config --system credential.helper '!gh auth git-credential'
 
 # The driver creates the marker with docker exec once every service of the run is healthy.
 ready=/run/rollout/services-ready
+# The driver starts no service before this exists. A service shares this network, so one that started
+# before the firewall would run without it.
+holding=/run/rollout/holding
 hold="${ROLLOUT_HOLD:-}"
 
 if [ -n "$hold" ]; then
@@ -51,6 +54,8 @@ if [ -n "$hold" ]; then
       exit 1
       ;;
   esac
+
+  : > "$holding"
 
   # -gt, because a second that has already begun counts: the wait is never shorter than the hold.
   deadline=$(($(date +%s) + hold))
