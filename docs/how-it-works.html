@@ -1414,15 +1414,18 @@
 
         <p id="run-services">
           A run with <a href="manifest.html#services">services</a> starts its own container first, with <code>ROLLOUT_HOLD</code> set to the
-          sum of their <code>startSeconds</code> plus 30. Its entrypoint sets the firewall, then waits as root for a marker, and exits 70 if
-          the marker never comes. The driver waits until the container runs. Then it starts each service in the manifest's order and waits
-          for it to be <code>healthy</code> before the next. It then releases the command with
+          sum of their <code>startSeconds</code> plus 30. Its entrypoint sets the firewall, creates <code>/run/rollout/holding</code>, then
+          waits as root for a second marker, and exits 70 if that one never comes. The driver starts no service before
+          <code>/run/rollout/holding</code> exists. A service shares the run's network, so one that started before the firewall would run
+          without it and keep the connections it opened. Then the driver starts each service in the manifest's order and waits for it to be
+          <code>healthy</code> before the next. It then releases the command with
           <code>docker exec … touch /run/rollout/services-ready</code>. The wait counts toward the run's timeout and its stall watch. The
-          run did not start when a service's <code>docker run</code> fails, or the service ends, turns <code>unhealthy</code> or is not
-          healthy after its <code>startSeconds</code>. Its containers then go, and the reason names the service and ends with its log, or
-          with Docker's error when its <code>docker run</code> failed. <a href="#failures">Failures and recovery</a> says what follows for
-          an agent run and for a command. However a run ends, its services are removed with <code>docker rm --force --volumes</code> before
-          the run counts as ended. A removal that fails or takes over 15 s is left to the next sweep. An image without the label
+          run did not start when its container has not set the firewall after the seconds of <code>ROLLOUT_HOLD</code>, when a service's
+          <code>docker run</code> fails, or when the service ends, turns <code>unhealthy</code> or is not healthy after its
+          <code>startSeconds</code>. Its containers then go, and the reason names the service and ends with its log, or with Docker's error
+          when its <code>docker run</code> failed. <a href="#failures">Failures and recovery</a> says what follows for an agent run and for
+          a command. However a run ends, its services are removed with <code>docker rm --force --volumes</code> before the run counts as
+          ended. A removal that fails or takes over 15 s is left to the next sweep. An image without the label
           <code>rollout.entrypoint</code> 2 or later does not start a run with services: run
           <a href="commands.html#cmd-sandbox"><code>sandbox build</code></a> again.
         </p>

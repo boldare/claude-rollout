@@ -788,7 +788,9 @@ export function fakeTools(dir, rules = []) {
 // directory and with the environment the entrypoint would give it. With
 // --entrypoint X the argv is X and the words after the image. A run with
 // -e ROLLOUT_HOLD=n holds its argv, as the entrypoint does, until exec touches
-// the services' marker, and exits 70 after n seconds without it. run --detach
+// the services' marker, and exits 70 after n seconds without it. exec test -e
+// finds the marker of its hold once the container runs, or after the checks
+// that holdingAfter names. run --detach
 // records a service's container and starts nothing. stop, kill and rm --force
 // signal the group of a run with --name. rm prints each name it removed, or
 // says there is no such container and exits 0, as Docker 20.10 to 29.0 do.
@@ -805,9 +807,10 @@ export function fakeTools(dir, rules = []) {
 // held run ends. With no daemon, every answer but a run without --detach,
 // stop, kill, build and the id of an image fails.
 // What the fake writes itself is one file per container under containers/:
-// <name>.pid of a running process, <name>.ready of its marker, and
-// <name>.json of a service or a seeded container, with its labels and how
-// often it was inspected. Every call is recorded like a fakeTools call.
+// <name>.pid of a running process, <name>.ready of its marker, <name>.checks
+// of how often its hold was checked, and <name>.json of a service or a seeded
+// container, with its labels and how often it was inspected. Every call is
+// recorded like a fakeTools call.
 const FAKE_DOCKER = `#!/usr/bin/env node
 const { spawn } = require('node:child_process')
 const { createHash } = require('node:crypto')
@@ -837,6 +840,7 @@ const VALUE_FLAGS = [
 ]
 
 const MARKER = '/run/rollout/services-ready'
+const HOLD_MARKER = '/run/rollout/holding'
 
 // The entrypoint's hold, run as sh -c HOLD hold <marker> <seconds> <argv>. It execs the argv, so the pid stays the group's.
 const HOLD =
@@ -854,6 +858,10 @@ function pidFile(name) {
 
 function readyFile(name) {
   return join(containers, name + '.ready')
+}
+
+function checksFile(name) {
+  return join(containers, name + '.checks')
 }
 
 function recordFile(name) {
@@ -1023,6 +1031,7 @@ function runProcess(container) {
     if (container.name) {
       rmSync(pidFile(container.name), { force: true })
       rmSync(readyFile(container.name), { force: true })
+      rmSync(checksFile(container.name), { force: true })
     }
 
     process.exit(code ?? 128 + constants.signals[signal])
@@ -1135,20 +1144,33 @@ function inspect() {
   }
 }
 
+// The entrypoint creates the marker of its hold once the firewall is set. Each check of a running container
+// counts, so the marker can appear after a number of them.
+function holding(name) {
+  const checks = existsSync(checksFile(name)) ? Number(readFileSync(checksFile(name), 'utf8')) + 1 : 1
+
+  writeFileSync(checksFile(name), String(checks))
+
+  return checks > state.holdingAfter
+}
+
 function exec() {
   const [name, ...words] = rest
+  const asked = words.join(' ')
 
   if (daemonDown()) {
     return
   }
 
-  if (words.join(' ') !== 'touch ' + MARKER) {
-    process.stderr.write('fake docker: no fake for exec ' + words.join(' ') + '\\n')
+  if (asked !== 'touch ' + MARKER && asked !== 'test -e ' + HOLD_MARKER) {
+    process.stderr.write('fake docker: no fake for exec ' + asked + '\\n')
     process.exitCode = 1
-  } else if (existsSync(pidFile(name))) {
-    writeFileSync(readyFile(name), '')
-  } else {
+  } else if (!existsSync(pidFile(name))) {
     noSuchContainer(name)
+    process.exitCode = 1
+  } else if (asked === 'touch ' + MARKER) {
+    writeFileSync(readyFile(name), '')
+  } else if (!holding(name)) {
     process.exitCode = 1
   }
 }
@@ -1222,6 +1244,7 @@ function remove() {
       signalGroup(Number(readFileSync(pidFile(name), 'utf8')), 'SIGKILL')
       rmSync(pidFile(name), { force: true })
       rmSync(readyFile(name), { force: true })
+      rmSync(checksFile(name), { force: true })
       process.stdout.write(name + '\\n')
     } else if (existsSync(recordFile(name)) && behaviourOf(name).stays) {
       process.stderr.write('Error response from daemon: cannot remove container "/' + name + '": could not kill container: permission denied\\n')
@@ -1293,7 +1316,7 @@ if (command === 'run') {
 // manifest.yaml in dir, the bin goes first on repo.pathPrepend. A fake claude
 // or command that runs inside must be a #!/bin/sh script in the bin, because
 // node is not on the PATH a container gets. `state` and setState are the
-// daemon's answers, { server, images, labels, volumes, services, held }:
+// daemon's answers, { server, images, labels, volumes, services, held, holdingAfter }:
 // - labels maps an image to its labels, which image inspect prints as strings.
 // - volumes maps an image to its .Config.Volumes, null by default.
 // - services maps a service name to how its container behaves. health is
@@ -1305,6 +1328,8 @@ if (command === 'run') {
 //   keeps it through rm.
 // - held { code, stderr } ends every held run before its marker, as docker run
 //   does when it cannot create the container.
+// - holdingAfter k: the first k checks of a running container find no marker
+//   of its hold, as while its entrypoint still sets the firewall. 0 by default.
 // seed adds a container with labels, as a run of an earlier driver left it,
 // and containers lists the names of every container the fake knows.
 export function fakeDocker(dir, state = {}) {
@@ -1313,7 +1338,7 @@ export function fakeDocker(dir, state = {}) {
   const records = join(bin, 'containers')
 
   function setState(next) {
-    const answers = { server: '27.3.1', images: [], labels: {}, volumes: {}, services: {}, held: null, ...next }
+    const answers = { server: '27.3.1', images: [], labels: {}, volumes: {}, services: {}, held: null, holdingAfter: 0, ...next }
 
     writeFileSync(join(bin, 'docker.json'), JSON.stringify(answers))
   }

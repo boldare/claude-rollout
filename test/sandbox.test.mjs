@@ -30,6 +30,8 @@ import {
 import {
   ENTRYPOINT_LABEL,
   ENTRYPOINT_VERSION,
+  HOLD_MARKER,
+  holdingArgs,
   holdSeconds,
   READY_MARKER,
   rebuildReason,
@@ -1283,7 +1285,7 @@ test('boundaryProof with a service: the proof starts it through the runtime, rea
   const calls = dockerCalls(docker)
   const run = calls.find((args) => args[0] === 'run' && args[1] !== '--detach')
   const { name, service } = runNames(docker)
-  const marker = calls.findIndex((args) => args[0] === 'exec')
+  const marker = calls.findIndex(releases)
   const stop = calls.findIndex((args) => args[0] === 'stop')
 
   assert.deepEqual(problems, [])
@@ -1612,15 +1614,25 @@ function runNames(docker, service = 'postgres') {
   return { name, service: serviceContainer(name, service) }
 }
 
-// What each call does. Inspections of one container in a row read as one step.
-function callSteps(calls, name) {
+// The exec that creates the marker a held command waits for.
+function releases(args) {
+  return args[0] === 'exec' && args[2] === 'touch'
+}
+
+// The exec that asks whether a run's container has set its firewall and holds its command.
+function holdChecks(calls, name) {
+  return calls.filter((args) => args.join(' ') === holdingArgs(name).join(' '))
+}
+
+// What each call does. The same step several times in a row reads as one.
+function callSteps(calls) {
   const steps = calls.map((args) => {
     if (args[0] === 'run') {
       return args[1] === '--detach' ? 'run --detach' : 'run'
     }
 
-    if (args[0] === 'inspect') {
-      return args.at(-1) === name ? 'inspect run' : 'inspect service'
+    if (args[0] === 'exec') {
+      return `exec ${args[2]}`
     }
 
     return args[0] === 'rm' ? args.slice(0, 3).join(' ') : args[0]
@@ -1642,21 +1654,10 @@ test('services: a command waits for its healthy service, runs, and the service i
   assert.deepEqual(result, { exitCode: 3, signal: null, timedOut: false, stopped: false, tail: 'ran\n' })
   assert.ok(Number.isInteger(seconds))
 
-  // The client of docker run starts slower than an inspect, which may reach the log first and fail, as it does
-  // before the container exists.
-  assert.ok(
-    calls.slice(0, run).every((args) => args.join(' ') === stateArgs(name).join(' ')),
-    JSON.stringify(calls),
-  )
-
-  assert.deepEqual(callSteps(calls.slice(run), name), [
-    'run',
-    'inspect run',
-    'run --detach',
-    'inspect service',
-    'exec',
-    'rm --force --volumes',
-  ])
+  // The client of docker run starts slower than a check of the hold, which may reach the log first and fail, as
+  // it does before the container exists.
+  assert.equal(holdChecks(calls.slice(0, run), name).length, run, JSON.stringify(calls))
+  assert.deepEqual(callSteps(calls.slice(run)), ['run', 'exec test', 'run --detach', 'inspect', 'exec touch', 'rm --force --volumes'])
 
   assert.equal(variables[variables.indexOf(`ROLLOUT_ENV=${passed}`) + 1], `ROLLOUT_HOLD=${holdSeconds(services)}`)
   assert.equal(passed.split(' ').includes('ROLLOUT_HOLD'), false)
@@ -1666,12 +1667,43 @@ test('services: a command waits for its healthy service, runs, and the service i
     [serviceArgs(manifest, name, services[0])],
   )
 
+  assert.deepEqual(calls.filter(releases), [['exec', name, 'touch', READY_MARKER]])
+  assert.equal(calls.filter((args) => args[0] === 'exec').length, holdChecks(calls, name).length + 1)
+  assert.deepEqual(calls.at(-1), ['rm', '--force', '--volumes', service])
+  assert.deepEqual(docker.containers(), [])
+})
+
+test('services: no service starts before the container of the run has set its firewall and holds its command', async () => {
+  const { docker, manifest, pr, clone } = servicesDocker('firewall-first', undefined, { holdingAfter: 3 })
+  const result = await runCommand(manifest, pr, { command: 'exit 0', cwd: clone })
+  const calls = runtimeCalls(docker)
+  const { name } = runNames(docker)
+  const started = calls.findIndex((args) => args[1] === '--detach')
+
+  assert.equal(result.exitCode, 0)
+  assert.ok(started !== -1, JSON.stringify(calls))
+
+  // The first three checks of the running container find no marker, so the fourth is the first that can.
+  assert.ok(holdChecks(calls.slice(0, started), name).length >= 4, JSON.stringify(calls))
+  assert.equal(holdChecks(calls.slice(started), name).length, 0)
+  assert.deepEqual(docker.containers(), [])
+})
+
+test('services: a run stopped while its container still sets the firewall ends as stopped, and no service starts', async () => {
+  const { docker, manifest, pr, clone } = servicesDocker('firewall-never', undefined, { holdingAfter: 1_000_000 })
+  const handle = commandStart(manifest, pr, clone, 'gate', 'A1-gate-no-firewall', 'echo never')
+  const closed = once(handle, 'close')
+  const checked = () => docker.containers().includes(handle.container) && holdChecks(runtimeCalls(docker), handle.container).length >= 3
+
+  await waitFor(checked, 'three checks of the hold')
+  handle.kill('SIGTERM')
+
+  assert.deepEqual(await closed, [null, 'SIGTERM'])
   assert.deepEqual(
-    calls.filter((args) => args[0] === 'exec'),
-    [['exec', name, 'touch', READY_MARKER]],
+    runtimeCalls(docker).filter((args) => args[1] === '--detach' || releases(args)),
+    [],
   )
 
-  assert.deepEqual(calls.at(-1), ['rm', '--force', '--volumes', service])
   assert.deepEqual(docker.containers(), [])
 })
 
@@ -1804,9 +1836,11 @@ test('services: a held run whose container ends with 125 before the marker did n
   ])
 
   assert.deepEqual(
-    runtimeCalls(docker).filter((args) => args[0] !== 'inspect'),
+    runtimeCalls(docker).filter((args) => args[0] !== 'exec'),
     [runs(docker)[0].args],
   )
+
+  assert.equal(runtimeCalls(docker).some(releases), false)
 })
 
 test('services: a command its timeout ends after the release resolves timed out, with its service removed first', async () => {
@@ -1814,7 +1848,7 @@ test('services: a command its timeout ends after the release resolves timed out,
   const result = await runCommand(manifest, pr, { command: 'sleep 30', cwd: clone, timeoutMs: 5000 })
   const calls = runtimeCalls(docker)
   const { name, service } = runNames(docker)
-  const released = calls.findIndex((args) => args[0] === 'exec')
+  const released = calls.findIndex(releases)
   const stopped = calls.findIndex((args) => args[0] === 'stop')
 
   assert.equal(result.timedOut, true)
@@ -1920,6 +1954,7 @@ test('the Dockerfile creates the directory of the marker as root and labels the 
   const created = lines.indexOf('RUN mkdir -p /run/rollout && chmod 755 /run/rollout')
 
   assert.equal(dirname(READY_MARKER), '/run/rollout')
+  assert.equal(dirname(HOLD_MARKER), '/run/rollout')
   assert.ok(created !== -1 && created < lines.findIndex((line) => line.startsWith('COPY entrypoint.sh')))
   assert.ok(lines.includes(`LABEL ${ENTRYPOINT_LABEL}=${ENTRYPOINT_VERSION}`))
   assert.equal(
@@ -1931,27 +1966,51 @@ test('the Dockerfile creates the directory of the marker as root and labels the 
 // Drops the options of setpriv and runs the rest, as the host user would.
 const SETPRIV_STUB = '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do\n  case "$1" in\n    --*) shift ;;\n    *) break ;;\n  esac\ndone\nexec "$@"\n'
 
-// sandbox/entrypoint.sh in a temp dir, its marker there too, with stubs of
+// The entrypoint sets the firewall again every 300 s, in a loop that would outlive a test.
+const SLEEP_STUB = '#!/bin/sh\nif [ "$1" = 300 ]; then\n  exit 1\nfi\nexec /bin/sleep "$@"\n'
+
+// sandbox/entrypoint.sh in a temp dir, its markers there too, with stubs of
 // sed, git and setpriv first on PATH, so nothing touches /etc or the system
-// git config. Its command writes its environment to `ran`.
-function entrypointCopy(hold) {
+// git config. Its command writes its environment to `ran`. With `firewall`,
+// the firewall is on: a stub of init-firewall.sh writes to `firewallSaw`
+// whether the marker of the hold existed, then exits with that code.
+function entrypointCopy(hold, { firewall } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'rollout-entrypoint-'))
   const marker = join(dir, 'services-ready')
+  const holding = join(dir, 'holding')
   const ran = join(dir, 'ran.env')
+  const firewallSaw = join(dir, 'firewall-saw')
+  const firewallStub = join(dir, 'bin', 'init-firewall.sh')
   const text = readFileSync(new URL('../sandbox/entrypoint.sh', import.meta.url), 'utf8')
 
   assert.equal(text.split(READY_MARKER).length, 2, 'the marker path occurs once')
+  assert.equal(text.split(HOLD_MARKER).length, 2, "the path of the hold's marker occurs once")
+
+  const copied = text
+    .replace(`ready=${READY_MARKER}`, `ready=${marker}`)
+    .replace(`holding=${HOLD_MARKER}`, `holding=${holding}`)
+    .replaceAll('/usr/local/bin/init-firewall.sh', firewallStub)
+
+  const saw = `if [ -e '${holding}' ]; then echo marked; else echo unmarked; fi >> '${firewallSaw}'`
 
   mkdirSync(join(dir, 'bin'))
-  writeFileSync(join(dir, 'entrypoint.sh'), text.replace(`ready=${READY_MARKER}`, `ready=${marker}`))
+  writeFileSync(join(dir, 'entrypoint.sh'), copied)
+  writeFileSync(firewallStub, `#!/bin/sh\n${saw}\nexit ${firewall ?? 0}\n`, { mode: 0o755 })
+  writeFileSync(join(dir, 'bin', 'sleep'), SLEEP_STUB, { mode: 0o755 })
   writeFileSync(join(dir, 'bin', 'sed'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
   writeFileSync(join(dir, 'bin', 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
   writeFileSync(join(dir, 'bin', 'setpriv'), SETPRIV_STUB, { mode: 0o755 })
 
-  const env = { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, ROLLOUT_FIREWALL: '0', HOST_UID: '1000', HOST_GID: '1000' }
+  const env = {
+    PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+    ROLLOUT_FIREWALL: firewall === undefined ? '0' : '1',
+    HOST_UID: '1000',
+    HOST_GID: '1000',
+  }
+
   const args = [join(dir, 'entrypoint.sh'), 'sh', '-c', `env > '${ran}'`]
 
-  return { marker, ran, args, env: hold === undefined ? env : { ...env, ROLLOUT_HOLD: hold } }
+  return { marker, holding, ran, firewallSaw, args, env: hold === undefined ? env : { ...env, ROLLOUT_HOLD: hold } }
 }
 
 function entrypoint(copy) {
@@ -1968,6 +2027,7 @@ test('entrypoint: without ROLLOUT_HOLD the command runs at once', () => {
   assert.equal(result.status, 0, result.stderr)
   assert.ok(result.ms < 1000, `${result.ms} ms`)
   assert.match(readFileSync(copy.ran, 'utf8'), /^HOME=\/home\/agent$/m)
+  assert.equal(existsSync(copy.holding), false)
 })
 
 test('entrypoint: with ROLLOUT_HOLD the command waits for the marker, and never sees ROLLOUT_HOLD', async () => {
@@ -1977,6 +2037,7 @@ test('entrypoint: with ROLLOUT_HOLD the command waits for the marker, and never 
 
   await new Promise((resolve) => setTimeout(resolve, 1200))
   assert.equal(existsSync(copy.ran), false)
+  assert.equal(existsSync(copy.holding), true)
 
   writeFileSync(copy.marker, '')
 
@@ -1986,6 +2047,31 @@ test('entrypoint: with ROLLOUT_HOLD the command waits for the marker, and never 
   assert.equal(code, 0)
   assert.equal(env.HOME, '/home/agent')
   assert.equal('ROLLOUT_HOLD' in env, false)
+})
+
+test('entrypoint: the marker of the hold appears only once the firewall is set, and the command still waits', async () => {
+  const copy = entrypointCopy('5', { firewall: 0 })
+  const child = spawn('sh', copy.args, { env: copy.env, stdio: 'ignore' })
+  const exited = once(child, 'exit')
+
+  await waitFor(() => existsSync(copy.holding), 'the marker of the hold')
+  assert.equal(readFileSync(copy.firewallSaw, 'utf8'), 'unmarked\n')
+  assert.equal(existsSync(copy.ran), false)
+
+  writeFileSync(copy.marker, '')
+
+  assert.equal((await exited)[0], 0)
+  assert.equal(existsSync(copy.ran), true)
+})
+
+test('entrypoint: a firewall that fails ends it with no marker of the hold and no command', () => {
+  const copy = entrypointCopy('5', { firewall: 3 })
+  const result = entrypoint(copy)
+
+  assert.equal(result.status, 3)
+  assert.equal(readFileSync(copy.firewallSaw, 'utf8'), 'unmarked\n')
+  assert.equal(existsSync(copy.holding), false)
+  assert.equal(existsSync(copy.ran), false)
 })
 
 test('entrypoint: without the marker the hold ends with 70 after its seconds, one line on stderr and no command', () => {
