@@ -3,10 +3,14 @@
 
 export const SERVICE_ROLES = ['implement', 'fix', 'verify', 'gate'] as const
 
-// The agents' image carries this label when its entrypoint holds the command until the marker exists. Only root
-// can create the marker: the entrypoint before it drops to the host user, or docker exec. The agent never can.
+// The agents' image carries this label when its entrypoint holds the command between two markers. Only root can
+// create either: the entrypoint before it drops to the host user, or docker exec. The agent never can.
 export const ENTRYPOINT_LABEL = 'rollout.entrypoint'
 export const ENTRYPOINT_VERSION = 2
+// The entrypoint creates it once the firewall is set, right before it holds the command. A service shares the
+// run's network, so one that started earlier would run with no firewall and keep the connections it opened.
+export const HOLD_MARKER = '/run/rollout/holding'
+// The driver creates it once every service is healthy, and the entrypoint then runs the command.
 export const READY_MARKER = '/run/rollout/services-ready'
 
 // What an image's entrypoint needs to give up root and own its data directory. Without NET_ADMIN and NET_RAW,
@@ -170,6 +174,11 @@ export function containerState(output: string): ContainerState {
 
 export function logArgs(name: string): string[] {
   return ['logs', '--tail', '50', name]
+}
+
+// Fails while the container does not exist, does not run or has not set its firewall yet.
+export function holdingArgs(runContainer: string): string[] {
+  return ['exec', runContainer, 'test', '-e', HOLD_MARKER]
 }
 
 export function markerArgs(runContainer: string): string[] {

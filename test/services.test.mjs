@@ -6,6 +6,8 @@ import {
   ENTRYPOINT_LABEL,
   ENTRYPOINT_VERSION,
   entrypointHolds,
+  HOLD_MARKER,
+  holdingArgs,
   holdSeconds,
   labelArgs,
   logArgs,
@@ -256,6 +258,12 @@ test('logArgs and markerArgs: the last 50 lines of a container, and the marker t
   assert.equal(READY_MARKER, '/run/rollout/services-ready')
   assert.deepEqual(logArgs(`${RUN}-svc-postgres`), ['logs', '--tail', '50', `${RUN}-svc-postgres`])
   assert.deepEqual(markerArgs(RUN), ['exec', RUN, 'touch', '/run/rollout/services-ready'])
+})
+
+test('holdingArgs: a check that creates nothing, of the marker the entrypoint makes once the firewall is set', () => {
+  assert.equal(HOLD_MARKER, '/run/rollout/holding')
+  assert.notEqual(HOLD_MARKER, READY_MARKER)
+  assert.deepEqual(holdingArgs(RUN), ['exec', RUN, 'test', '-e', '/run/rollout/holding'])
 })
 
 test('serviceReason and withOutput: what failed, then the last 1000 characters of the output when it has any', () => {

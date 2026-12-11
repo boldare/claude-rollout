@@ -285,6 +285,13 @@ const MUTATIONS = [
     replace: 'const MAX_START_ERRORS = Infinity',
     tests: ['test/driver-runs.test.mjs'],
   },
+  {
+    id: 'services-start-before-the-firewall',
+    file: 'lib/sandbox.mjs',
+    find: 'if (!(await untilHolding(env, prepared.name, hold, progress))) {',
+    replace: 'if (false) {',
+    tests: ['test/sandbox.test.mjs'],
+  },
 ]
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))

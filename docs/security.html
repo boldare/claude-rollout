@@ -178,13 +178,13 @@
         <p>
           With <a href="manifest.html#services"><code>sandbox.services</code></a
           >, the driver starts each service's container next to the run's container, in that container's network namespace and behind its
-          firewall. The service answers on <code>localhost</code>. Its container has no mount and no token. Its only variables are its
-          entry's <code>env</code>, passed by name and never on the command line. <a href="manifest.html#services">Services</a> says why
-          <code>env</code> holds no secret. It has the five capabilities <code>CHOWN</code>, <code>DAC_OVERRIDE</code>, <code>FOWNER</code>,
-          <code>SETGID</code> and <code>SETUID</code>, with no <code>NET_ADMIN</code> and no <code>NET_RAW</code>. It runs with
-          <code>no-new-privileges</code> and its own memory, CPU and process limits, with no <code>--publish</code> and no
-          <code>--privileged</code>. When the run ends it is removed with its volumes. A removal that fails is left to the sweep at the
-          driver's next start.
+          firewall. No service starts before the run's container has set that firewall, so none runs a moment without it. The service
+          answers on <code>localhost</code>. Its container has no mount and no token. Its only variables are its entry's <code>env</code>,
+          passed by name and never on the command line. <a href="manifest.html#services">Services</a> says why <code>env</code> holds no
+          secret. It has the five capabilities <code>CHOWN</code>, <code>DAC_OVERRIDE</code>, <code>FOWNER</code>, <code>SETGID</code> and
+          <code>SETUID</code>, with no <code>NET_ADMIN</code> and no <code>NET_RAW</code>. It runs with <code>no-new-privileges</code> and
+          its own memory, CPU and process limits, with no <code>--publish</code> and no <code>--privileged</code>. When the run ends it is
+          removed with its volumes. A removal that fails is left to the sweep at the driver's next start.
         </p>
 
         <p>The boundary, stated plainly:</p>
