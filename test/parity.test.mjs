@@ -225,16 +225,22 @@ test('parity: every stage and code, a merged PR and a held running one read the 
   )
 })
 
-test('parity: status --needs-you and --stage merge list the ids the board shows under the same filters', () => {
+test('parity: status --stage merge lists the ids the board shows, and --needs-you adds the PRs waiting outside the run', () => {
   const dir = everyStatusRollout()
   const view = viewOf(dir)
+  // The base-red PR prints as a rollout line, which cliLines leaves out.
+  const outside = pairs().flatMap(({ code }, index) => (code === 'outside-dependency' ? [`P${String(index + 1).padStart(2, '0')}`] : []))
+  const needsYou = new Set([...boardRows(view, 'needs-you').keys(), ...outside])
+
+  assert.ok(outside.length > 0, 'the fixture has a PR waiting outside the run')
 
   for (const [args, filter] of [
     [['--needs-you'], 'needs-you'],
     [['--stage', 'merge'], 'merge'],
   ]) {
     const listed = [...cliLines(cli('status', '--dir', dir, ...args)).keys()]
-    const shown = [...boardRows(view, filter).keys()]
+    const shown =
+      filter === 'needs-you' ? view.rows.map((row) => row.id).filter((id) => needsYou.has(id)) : [...boardRows(view, filter).keys()]
 
     assert.ok(listed.length > 0, filter)
     assert.deepEqual(listed, shown, filter)

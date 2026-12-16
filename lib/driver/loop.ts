@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import * as transitions from '../transitions.ts'
 import type { EntryView, StoredRun } from '../transitions.ts'
 import type { Head, Hold, IsoTime, RunRecord, WaitingOf } from '../state.ts'
@@ -19,7 +20,7 @@ import type { SyncContext } from './sync.ts'
 // or the network counts against nothing. Nothing here reads the disk or
 // GitHub itself: the context brings them, as lib/driver.mjs builds it.
 
-const MAX_TICK_ERRORS = 5
+export const MAX_TICK_ERRORS = 5
 const UNAVAILABLE_NOTICE_MINUTES = 30
 const AFTER_SLEEP_MS = 2 * 60_000
 const SLOW_TICK_QUIET_MS = 10 * 60_000
@@ -137,7 +138,7 @@ export interface LoopContext {
   claimContext: ClaimsContext
   gateContext: GateContext
 
-  // Steps that stay in lib/driver.mjs: the other contexts use them too, and questionHash needs node:crypto.
+  // Steps lib/driver.mjs passes in, because the other contexts use them too.
   slots: () => boolean
   lastEndedRun: (id: string) => string | null
   questionHash: QuestionHash
@@ -223,7 +224,15 @@ export function freshState({ manifest, ledger }: Pick<LoopContext, 'manifest' | 
   }
 }
 
-export function delegateAllowed(manifest: Pick<LoopManifest, 'policy'>, entry: EntryView, questionHash: QuestionHash): boolean {
+// One question of a blocked PR, so the delegate is asked about it only once.
+export function questionHash(blocked: Parameters<QuestionHash>[0]): string {
+  return createHash('sha256')
+    .update(`${blocked.kind}\n${blocked.question ?? ''}`)
+    .digest('hex')
+    .slice(0, 16)
+}
+
+export function delegateAllowed(manifest: Pick<LoopManifest, 'policy'>, entry: EntryView, hashOf: QuestionHash): boolean {
   const policy = manifest.policy.delegate
   const question = transitions.statusQuestion(entry.status)
 
@@ -231,16 +240,16 @@ export function delegateAllowed(manifest: Pick<LoopManifest, 'policy'>, entry: E
     return false
   }
 
-  const hash = questionHash({ kind: question.kind, question: question.text })
+  const hash = hashOf({ kind: question.kind, question: question.text })
 
   return policy.kinds.includes(question.kind) && !entry.notes.queued && hash !== entry.delegate.lastQuestion
 }
 
 // A question the delegate takes notifies once, through its answer or escalation.
-export function delegateTakes(manifest: Pick<LoopManifest, 'policy'>, entry: EntryView, questionHash: QuestionHash): boolean {
+export function delegateTakes(manifest: Pick<LoopManifest, 'policy'>, entry: EntryView, hashOf: QuestionHash): boolean {
   const policy = manifest.policy.delegate
 
-  if (!policy || !delegateAllowed(manifest, entry, questionHash)) {
+  if (!policy || !delegateAllowed(manifest, entry, hashOf)) {
     return false
   }
 
