@@ -742,7 +742,10 @@
           >, the board and the PR page show is a stage and a status. The driver writes both into the ledger. The CLI and the UI migrate an
           older ledger in memory as they read it, and never write the file. The stage says where the PR is. The status says what happens
           there, in one of three kinds: <code>running</code> (an agent or the driver works on it), <code>waiting</code> (it waits for
-          something that needs nobody) and <code>needs-you</code> (it waits for you).
+          something else, mostly the driver, GitHub, time or another PR) and <code>needs-you</code> (it waits for you). A few waiting codes,
+          such as <a href="#status-outside-dependency"><code>outside-dependency</code></a> and
+          <a href="#status-base-red"><code>base-red</code></a
+          >, need a person too, as <a href="#needs-you">what needs you</a> explains.
         </p>
 
         <div class="scroll">
@@ -2512,6 +2515,207 @@
   "missing": []
 }</code></pre>
 
+        <h2 id="needs-you">What needs you <a class="anchor" href="#needs-you" aria-label="Link to this section">#</a></h2>
+
+        <p>
+          What needs a person is one list, which <code>lib/wakes.ts</code> builds from the ledger and the events alone. It has standing
+          items, which stay as long as their cause, and moments, which are events that happened once. A standing item is about one PR or
+          about the whole rollout.
+        </p>
+
+        <ul>
+          <li>
+            <strong>Every <code>needs-you</code> status</strong>, whatever its code, because only you take it away. The one exception is a
+            question the <a href="#delegate">delegate</a> takes (<a href="#status-brief-questions"><code>brief-questions</code></a
+            >, <a href="#status-decision"><code>decision</code></a> or <a href="#status-obstacle"><code>obstacle</code></a
+            >): the driver sends no notice for it, and the delegate's answer or escalation comes instead. The question is an item whenever
+            the delegate cannot take it, for example when it is off, used its runs for the PR, or handed the question back.
+          </li>
+          <li>
+            <strong>A <code>waiting</code> status</strong> only by its code, as the table below gives it.
+          </li>
+          <li>
+            <strong>The driver's hold.</strong> The driver holds the whole rollout after an account limit. No new run starts and nothing
+            merges until you release it with <code>rollout.mjs release --all</code>. A hold of yours gives no item, because you set it.
+          </li>
+        </ul>
+
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Waiting code</th>
+                <th>Item</th>
+                <th>Why</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <a href="#status-outside-dependency"><code>outside-dependency</code></a>
+                </td>
+                <td>the PR</td>
+                <td>Only a person ends it: the dependency is outside this run, and nobody here merges it.</td>
+              </tr>
+              <tr>
+                <td>
+                  <a href="#status-base-red"><code>base-red</code></a>
+                </td>
+                <td>one rollout item, with the sentence of the first such PR</td>
+                <td>Only a person fixes the base. It holds every merge, so the rollout gets one item, not one per PR.</td>
+              </tr>
+              <tr>
+                <td>
+                  <a href="#status-held"><code>held</code></a>
+                </td>
+                <td>nothing</td>
+                <td>Whoever held the PR or the rollout knows it. The driver's own hold of the rollout is a rollout item.</td>
+              </tr>
+              <tr>
+                <td>
+                  <a href="#status-dependencies"><code>dependencies</code></a>
+                </td>
+                <td>nothing</td>
+                <td>
+                  Before merge, it waits for at least one PR of the run, whose own items say when it needs you. On merge, it can wait for a
+                  dependency outside the run alone. Only a person merges that one, and the waiting PR gives no item for it.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <a href="#status-dependencies-merge"><code>dependencies-merge</code></a
+                  >, <a href="#status-queued"><code>queued</code></a>
+                </td>
+                <td>nothing</td>
+                <td>It waits for other PRs, whose own items say when they need you.</td>
+              </tr>
+              <tr>
+                <td>
+                  <a href="#status-review-in-progress"><code>review-in-progress</code></a>
+                </td>
+                <td>nothing</td>
+                <td>A maintainer is reviewing the PR on GitHub, so a person is already on it.</td>
+              </tr>
+              <tr>
+                <td>
+                  <a href="#status-slot"><code>slot</code></a
+                  >, <a href="#status-backoff"><code>backoff</code></a
+                  >, <a href="#status-github"><code>github</code></a
+                  >, <a href="#status-ci"><code>ci</code></a
+                  >, <a href="#status-code-scanning-pending"><code>code-scanning-pending</code></a
+                  >, <a href="#status-external-review"><code>external-review</code></a
+                  >, <a href="#status-base-pending"><code>base-pending</code></a
+                  >, <a href="#status-gate-pending"><code>gate-pending</code></a
+                  >, <a href="#status-mergeable-unknown"><code>mergeable-unknown</code></a
+                  >, <a href="#status-github-merge-state"><code>github-merge-state</code></a
+                  >, <a href="#status-merge-delay"><code>merge-delay</code></a>
+                </td>
+                <td>nothing</td>
+                <td>The driver, GitHub or time ends them.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>The moments are a closed list of event kinds, each with its condition.</p>
+
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Kind</th>
+                <th>When</th>
+                <th>Why</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>merged-outside-driver</code></td>
+                <td>always</td>
+                <td>A PR merged on GitHub, outside the driver, and the driver sends no notice for it.</td>
+              </tr>
+              <tr>
+                <td><code>base-red</code></td>
+                <td>always</td>
+                <td>A merge left the base red, and merges wait until it is green.</td>
+              </tr>
+              <tr>
+                <td><code>command-rejected</code></td>
+                <td>always</td>
+                <td>The driver rejected a command you sent, or failed to carry it out. The event gives the reason.</td>
+              </tr>
+              <tr>
+                <td><code>approval-rejected</code></td>
+                <td>always</td>
+                <td>
+                  The driver refused an approval you sent and did not apply it. The event gives the reason, such as a policy under which no
+                  approval counts, a PR with nothing to approve, or an approval already given.
+                </td>
+              </tr>
+              <tr>
+                <td><code>manifest-rejected</code></td>
+                <td>always</td>
+                <td><code>manifest.yaml</code> has an error. The driver keeps the previous one until the file loads without one.</td>
+              </tr>
+              <tr>
+                <td><code>finished</code></td>
+                <td>always</td>
+                <td>Every PR of the run merged. A release PR may wait for you.</td>
+              </tr>
+              <tr>
+                <td>
+                  <code>tick-error</code>, <code>fetch-failed</code>, <code>outside-deps-failed</code>, <code>watch-base-failed</code>
+                </td>
+                <td>the fifth failure in a row (<code>count</code> is 5)</td>
+                <td>The driver notifies then, and only then, so failures that stop before the fifth in a row wake nobody.</td>
+              </tr>
+              <tr>
+                <td><code>outlived-process</code></td>
+                <td><code>outcome</code> is <code>failed</code></td>
+                <td>The driver could not end a process an earlier driver left, so you end it by hand.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>Some notices are no moment, each for its reason:</p>
+
+        <ul>
+          <li>
+            <strong>GitHub out of reach</strong> (<code>github-unavailable</code>). A machine that sleeps inside a tick reads as an outage,
+            so this event can wake you for nothing (<a href="https://github.com/boldare/claude-rollout/issues/108">issue #108</a>).
+          </li>
+          <li>
+            <strong>Progress</strong>: <code>approved</code>, <code>verified</code>, <code>would-merge</code>, <code>merged</code>,
+            <code>delegate-answered</code>, <code>head-moved-reverify</code>, <code>verifier-touched-tree</code> and
+            <code>github-back</code>. When progress leaves you something to do, such as an approval after <code>verified</code> or a merge
+            by hand after <code>would-merge</code>, a <code>needs-you</code> status says so, and that status is the item.
+          </li>
+          <li>
+            <strong>A notice whose status is the item</strong>: <code>blocked</code>, <code>escalated</code>, <code>merge-refused</code>,
+            <code>delegate-escalated</code>, <code>delegate-limit</code>, <code>ready-to-merge</code> (which comes with
+            <a href="#status-merge-by-hand"><code>merge-by-hand</code></a
+            >), and the gate's notices of a verified PR that waits for your approval or review, or that GitHub's ruleset still blocks.
+          </li>
+          <li>
+            <strong>A dependency outside the run</strong> (<code>waiting-outside-dep</code>), sent at each start of the driver. A PR that
+            waits to start on dependencies all outside the run shows <code>outside-dependency</code>, which is the item. On any other path
+            no item names that dependency: a PR on merge waits for it as <code>dependencies</code>, which gives none.
+          </li>
+          <li>
+            <strong>The hold's notices.</strong> The driver sends <code>held</code> with a notice only when it holds the rollout after an
+            account limit, and that hold is the item. A later account limit on a rollout already held notifies again, with no event. The
+            hold is then the driver's, which is the item, or a maintainer's, who knows it.
+          </li>
+        </ul>
+
+        <p>
+          A test classifies every notice the driver sends as a moment or as one of these, so a new notice needs a decision.
+          <a href="commands.html#cmd-status"><code>rollout status --needs-you</code></a> prints the standing items: the rollout items first,
+          as lines that start with <code>- </code>, then the rows of the PR items. The board's needs-you filter still shows every
+          <code>needs-you</code> row.
+        </p>
+
         <h2 id="notifications">Notifications <a class="anchor" href="#notifications" aria-label="Link to this section">#</a></h2>
 
         <p>
@@ -2569,6 +2773,7 @@
           <li><a href="#failures">Failures and recovery</a></li>
           <li><a href="#feedback">Maintainer feedback</a></li>
           <li><a href="#trace">The trace on the PR</a></li>
+          <li><a href="#needs-you">What needs you</a></li>
           <li><a href="#notifications">Notifications</a></li>
         </ul>
       </aside>

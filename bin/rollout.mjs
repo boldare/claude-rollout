@@ -27,7 +27,8 @@ import { migrated } from '../lib/migrations.ts'
 import { stopDriver } from '../lib/control.mjs'
 import { runDriver } from '../lib/driver.mjs'
 import { batteryWarning } from '../lib/machine.mjs'
-import { commandPreview, prDetail, readEvents, rolloutView, rowDriver, rowsMatching, runsOf } from '../lib/view.mjs'
+import { commandPreview, currentLedger, prDetail, readEvents, rolloutView, rowDriver, rowsMatching, runsOf } from '../lib/view.mjs'
+import { itemLine, standingItems } from '../lib/wakes.ts'
 import { timeText } from '../lib/sentences.ts'
 import { STAGES } from '../lib/state.ts'
 import { verificationOf, verifiedOnMerge } from '../lib/transitions.ts'
@@ -245,6 +246,17 @@ function printRows(rows) {
   })
 }
 
+// What --needs-you shows: a line per rollout item, then the rows of the PR items. The stage filters only the rows.
+function needsYou(manifest, view, stage) {
+  const items = standingItems(currentLedger(manifest), manifest)
+  const ids = new Set(items.filter((item) => item.scope === 'pr').map((item) => item.id))
+
+  return {
+    lines: items.filter((item) => item.scope === 'rollout').map(itemLine),
+    rows: rowsMatching(view.rows, { stage }).filter((row) => ids.has(row.id)),
+  }
+}
+
 function status(manifest) {
   const stage = stageFilter()
   const view = rolloutView(manifest)
@@ -265,7 +277,11 @@ function status(manifest) {
 
   console.log('')
 
-  const rows = rowsMatching(view.rows, { stage, needsYou: values['needs-you'] })
+  const { lines, rows } = values['needs-you'] ? needsYou(manifest, view, stage) : { lines: [], rows: rowsMatching(view.rows, { stage }) }
+
+  for (const line of lines) {
+    console.log(line)
+  }
 
   if (rows.length === 0) {
     console.log('no PR matches')

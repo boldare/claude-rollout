@@ -275,6 +275,12 @@ node $R status --dir ~/.rollouts/my-lib-1.2.0</code></pre>
             reason when the hold has one.
           </li>
           <li>
+            With <a href="#flag-needs-you"><code>--needs-you</code></a
+            >, one line per <a href="how-it-works.html#needs-you">rollout item</a>, after the <code>HELD</code> line and before the rows.
+            Each starts with <code>- </code>: the driver's hold after an account limit, with <code>rollout.mjs release --all</code>, and a
+            red base, once for the rollout.
+          </li>
+          <li>
             One row per PR, in three columns: the id, the <a href="how-it-works.html#status">stage and status</a> as in
             <code>merge · needs-you: approve</code>, and the info. A held PR whose status is running or needs you gets
             <code>[held]</code> after it, and a merged PR shows <code>merged</code> alone. A verified PR whose review was read after the
@@ -299,9 +305,12 @@ P3   implement · running: implement  the implementer is working · 34m</code></
             the whole info is cut the same way. A word too long to fit is cut inside.
           </li>
           <li>
-            <strong>Filters.</strong> <a href="#flag-stage"><code>--stage S</code></a> keeps the PRs on one stage,
-            <a href="#flag-needs-you"><code>--needs-you</code></a> the PRs whose status needs you. Both together keep the PRs that match
-            both. The header lines and the recent events stay. With no PR left it prints <code>no PR matches</code>.
+            <strong>Filters.</strong> <a href="#flag-stage"><code>--stage S</code></a> keeps the PRs on one stage.
+            <a href="#flag-needs-you"><code>--needs-you</code></a> keeps every PR whose status is <code>needs-you</code>, except a question
+            the delegate takes, plus a PR on <code>waiting: outside-dependency</code>, which waits to start on dependencies outside the run
+            (see <a href="how-it-works.html#needs-you">what needs you</a>). Both together keep the PRs that match both, and the rollout
+            lines print whatever the stage. The header lines and the recent events stay. With no PR left it prints
+            <code>no PR matches</code>.
           </li>
         </ul>
 
@@ -1115,7 +1124,11 @@ node $R release --all --dir D</code></pre>
                 <td>--needs-you</td>
                 <td>off</td>
                 <td>status</td>
-                <td>Lists only the PRs whose status needs you. With <code>--stage</code>, the PRs that match both.</td>
+                <td>
+                  Lists the <a href="how-it-works.html#needs-you">rollout items</a> as <code>- </code> lines, then every PR whose status is
+                  <code>needs-you</code>, except a question the delegate takes, plus a PR on <code>waiting: outside-dependency</code>. With
+                  <code>--stage</code>, the PRs that match both.
+                </td>
               </tr>
             </tbody>
           </table>
