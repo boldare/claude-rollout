@@ -742,7 +742,10 @@
           >, the board and the PR page show is a stage and a status. The driver writes both into the ledger. The CLI and the UI migrate an
           older ledger in memory as they read it, and never write the file. The stage says where the PR is. The status says what happens
           there, in one of three kinds: <code>running</code> (an agent or the driver works on it), <code>waiting</code> (it waits for
-          something that needs nobody) and <code>needs-you</code> (it waits for you).
+          something else, mostly the driver, GitHub, time or another PR) and <code>needs-you</code> (it waits for you). A few waiting codes,
+          such as <a href="#status-outside-dependency"><code>outside-dependency</code></a> and
+          <a href="#status-base-red"><code>base-red</code></a
+          >, need a person too, as <a href="#needs-you">what needs you</a> explains.
         </p>
 
         <div class="scroll">
