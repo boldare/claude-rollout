@@ -307,9 +307,10 @@ P3   implement · running: implement  the implementer is working · 34m</code></
           <li>
             <strong>Filters.</strong> <a href="#flag-stage"><code>--stage S</code></a> keeps the PRs on one stage.
             <a href="#flag-needs-you"><code>--needs-you</code></a> keeps every PR whose status is <code>needs-you</code>, except a question
-            the delegate takes, plus a PR waiting on a dependency outside the run (see
-            <a href="how-it-works.html#needs-you">what needs you</a>). Both together keep the PRs that match both, and the rollout lines
-            print whatever the stage. The header lines and the recent events stay. With no PR left it prints <code>no PR matches</code>.
+            the delegate takes, plus a PR on <code>waiting: outside-dependency</code>, which waits to start on dependencies outside the run
+            (see <a href="how-it-works.html#needs-you">what needs you</a>). Both together keep the PRs that match both, and the rollout
+            lines print whatever the stage. The header lines and the recent events stay. With no PR left it prints
+            <code>no PR matches</code>.
           </li>
         </ul>
 
@@ -1125,7 +1126,7 @@ node $R release --all --dir D</code></pre>
                 <td>status</td>
                 <td>
                   Lists the <a href="how-it-works.html#needs-you">rollout items</a> as <code>- </code> lines, then every PR whose status is
-                  <code>needs-you</code>, except a question the delegate takes, plus a PR waiting on a dependency outside the run. With
+                  <code>needs-you</code>, except a question the delegate takes, plus a PR on <code>waiting: outside-dependency</code>. With
                   <code>--stage</code>, the PRs that match both.
                 </td>
               </tr>

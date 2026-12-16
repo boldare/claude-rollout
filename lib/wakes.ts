@@ -11,9 +11,8 @@ import type { LoopManifest } from './driver/loop.ts'
 export const WAKES = ['quiet', 'pr', 'rollout'] as const
 export type Wake = (typeof WAKES)[number]
 
-// Only a person ends an outside dependency, since nobody in this run merges it. Only a person fixes the base, and
-// the rollout gets one item for it, not one per PR. The driver, GitHub or time ends every other code, and a person
-// who held a PR knows it is held.
+// Only a person ends an outside dependency or fixes the base, one item for the rollout. The driver, GitHub, time or another PR
+// ends every other code, or a person knows of it already. On merge, `dependencies` can wait on an outside dependency and gives no item.
 export const WAITING_WAKES = {
   slot: 'quiet',
   backoff: 'quiet',
@@ -233,7 +232,7 @@ export function momentItems(events: readonly WakeEvent[]): MomentItem[] {
 }
 
 // A standing item is new while its key is not in the baseline. One whose key a
-// moment of the same call carries is left to that moment, so it is told once.
+// moment of the same call carries is left to that moment, so that call tells it once.
 export function appeared(baseline: readonly string[], items: readonly WakeItem[]): { items: WakeItem[]; baseline: string[] } {
   const known = new Set(baseline)
   const momentKeys = new Set(items.flatMap((item) => (item.scope === 'moment' && item.key !== null ? [item.key] : [])))

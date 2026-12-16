@@ -345,7 +345,7 @@ const OPENERS = new Set(['(', '[', '{'])
 const CLOSERS = new Set([')', ']', '}'])
 
 const STATUS_ITEM = 'its status is the item'
-const PROGRESS = 'progress, which needs nobody'
+const PROGRESS = 'progress. What it leaves you to do shows as a needs-you status, which is the item'
 
 const NOT_MOMENTS = {
   blocked: STATUS_ITEM,
@@ -353,9 +353,9 @@ const NOT_MOMENTS = {
   'merge-refused': STATUS_ITEM,
   'delegate-escalated': STATUS_ITEM,
   'delegate-limit': STATUS_ITEM,
-  'waiting-outside-dep': STATUS_ITEM,
+  'waiting-outside-dep': 'outside-dependency is the item while the PR waits to start. On merge it waits as dependencies, which gives none',
   'ready-to-merge': 'it comes with needs-you: merge-by-hand, which is the item',
-  held: "the driver's hold is the item",
+  held: "with a notice only for the driver's hold, which is the item",
   approved: PROGRESS,
   verified: PROGRESS,
   'would-merge': PROGRESS,
@@ -371,7 +371,12 @@ const DIRECT_NOTICES = [
   { file: 'lib/driver/gate.ts', fragment: 'is verified', reason: 'its status approve or review is the item' },
   { file: 'lib/driver/gate.ts', fragment: 'ruleset still blocks', reason: 'its status github-blocked is the item' },
   { file: 'lib/driver/loop.ts', fragment: 'ticks in a row failed', reason: 'the tick-error moment' },
-  { file: 'lib/driver/runs.ts', fragment: '${notice}', within: 'holdForAccount', reason: "the driver's hold is the item" },
+  {
+    file: 'lib/driver/runs.ts',
+    fragment: '${notice}',
+    within: 'holdForAccount',
+    reason: "the rollout is already held: the driver's hold is the item, and a maintainer knows their own",
+  },
 ]
 
 // The bare kind of driverStep is `${step}-failed`.
