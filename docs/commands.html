@@ -105,6 +105,11 @@ node $R status --dir ~/.rollouts/my-lib-1.2.0</code></pre>
                 <td><span class="badge where-ui">PR page</span></td>
               </tr>
               <tr>
+                <td class="name"><a href="#cmd-wait">wait</a></td>
+                <td>Blocks until something needs you, prints it and exits.</td>
+                <td><span class="badge where-cli">CLI only</span></td>
+              </tr>
+              <tr>
                 <td class="name"><a href="#cmd-ui">ui</a></td>
                 <td>Serves the web UI over every rollout under a root.</td>
                 <td>–</td>
@@ -166,7 +171,7 @@ node $R status --dir ~/.rollouts/my-lib-1.2.0</code></pre>
             Its first line is the <a href="manifest.html#sandbox">runtime</a>: <code>runtime host</code>, or
             <code>runtime docker, image &lt;tag&gt;</code>. Without <code>sandbox.image</code> the tag needs the version
             <code>claude --version</code> prints, and when it prints none, <code>run</code> stops there. The <code>driver-start</code> event
-            records the runtime and the image too.
+            records the runtime and the image too, and <code>skill</code>, the skill directory the driver runs from.
           </li>
           <li>
             It takes <code>driver.lock</code>. A second driver for the same directory refuses to start and names the pid of the first. A
@@ -248,7 +253,7 @@ node $R status --dir ~/.rollouts/my-lib-1.2.0</code></pre>
         <p>
           <code>status</code> and <code>card</code> only read the rollout directory. They never call GitHub, so they work for a stopped
           rollout too. Agents may run both, but under the <a href="manifest.html#sandbox">Docker runtime</a> a container does not mount the
-          rollout directory, so there they fail.
+          rollout directory, so there they fail. <code>wait</code> only reads too, but agents cannot run it.
         </p>
 
         <h3 id="cmd-status">status <a class="anchor" href="#cmd-status" aria-label="Link to this command">#</a></h3>
@@ -394,6 +399,98 @@ P3   implement · running: implement  the implementer is working · 34m</code></
         <p>
           In the UI, most of these facts are on the PR page, across its overview, verifier and brief tabs. The patch id, the author and the
           implementer's summary, deviations and expected-vs-observed are only on the card.
+        </p>
+
+        <h3 id="cmd-wait">wait <a class="anchor" href="#cmd-wait" aria-label="Link to this command">#</a></h3>
+
+        <pre><code>node $R wait --dir D [--merged P1,P2] [--since CURSOR]</code></pre>
+
+        <p>
+          Blocks until the rollout needs you, prints what and exits. It prints nothing while it waits, so it is meant for the background: a
+          session starts it there and hears when it exits, with no polling loop. It reads the ledger through the same reader as
+          <code>status --needs-you</code>, follows the event log and the driver's lock and heartbeat, and calls nothing on GitHub.
+        </p>
+
+        <ul>
+          <li>
+            <strong>What wakes it</strong> is the list of <a href="how-it-works.html#needs-you">what needs you</a>: a standing item about a
+            PR or about the whole rollout, or a moment, an event of a closed list. With
+            <a href="#flag-merged"><code>--merged P1,P2</code></a
+            >, a PR named there is an item too once it is merged, by the driver or on GitHub.
+          </li>
+          <li>
+            <strong>An item wakes it when it appears</strong>, not while it stays. Without
+            <a href="#flag-since"><code>--since</code></a> every standing item present is new, so the first wait reports at once what needs
+            you now. Of the moments it reports only the ones logged after it started, except <code>finished</code> for a rollout that has
+            finished (below). With <code>--since</code>
+            it goes on from the cursor of the last wait.
+          </li>
+          <li>
+            <strong>One line per item</strong>, then a <code>next:</code> line. A PR item reads as in <code>status --needs-you</code>: the
+            id, the stage and status, the sentence and the way out in brackets. A rollout item starts with <code>- </code>. A moment gives
+            its PR id or <code>-</code>, its kind and its other fields as JSON, cut at 300 characters. The <code>next:</code> line is the
+            command that goes on from there, with the cursor.
+          </li>
+          <li>
+            <strong>A moment waits for the save.</strong> The driver logs an event at once and saves the ledger later in its tick. So a
+            moment is reported once <code>ledger.json</code> was saved at or after its time, together with the standing items of that save,
+            and after <code>policy.tickSeconds</code> plus 15 s at most.
+          </li>
+        </ul>
+
+        <pre><code>- P1 merged as 3f2a9c1 on GitHub
+P2  merge · needs-you: approve  verified, waits for your approval (rollout approve P2)
+P2 approval-rejected {"reason":"already approved at 10:41"}
+next: rollout.mjs wait --dir /Users/u/.rollouts/demo --merged P1 --since 48213.0c41b2e5.cdb6e407</code></pre>
+
+        <p>It follows the driver that holds <code>driver.lock</code>, and stops with exit 2 when it cannot:</p>
+
+        <ul>
+          <li>
+            <strong>No driver at the start.</strong> When every PR of the manifest is merged, it reports <code>finished</code> at once.
+            Otherwise it waits 15 s for a driver to take the lock, then says
+            <code>no driver runs for &lt;rollout&gt; and it has not finished</code>, with the <code>run</code> command that starts it.
+          </li>
+          <li>
+            <strong>The lock goes</strong>, or another driver takes it. It reads the log one last time. The driver logs its events before it
+            lets the lock go, so a moment left there, <code>finished</code> included, is reported with exit 0. With none, it says
+            <code>the driver of &lt;rollout&gt; stopped</code>.
+          </li>
+          <li>
+            <strong>The heartbeat stops.</strong> When the driver's <code>heartbeat</code> file has not changed for 30 minutes of awake
+            time, or three ticks when <code>policy.tickSeconds</code> is longer than 10 minutes, it names the pid and the minutes. The count
+            starts with the wait, not with the file's age, and the time the machine slept does not count.
+          </li>
+          <li>
+            <strong>A ledger this copy cannot read</strong>, written by a newer driver. It gives the reader's message, and the skill
+            directory the driver runs from when the last <code>driver-start</code> names one.
+          </li>
+        </ul>
+
+        <p>
+          When the last <code>driver-start</code> names another skill directory than the one this wait runs from, it warns once on stderr,
+          with both paths, and waits all the same. Items and the <code>next:</code> line go to stdout, the warning and the reason of exit 2
+          to stderr.
+        </p>
+
+        <dl class="kv">
+          <dt><code>exit 0</code></dt>
+          <dd>Something needs you. The items are printed, then the <code>next:</code> line.</dd>
+          <dt><code>exit 1</code></dt>
+          <dd>
+            A bad call: an unknown flag, a cursor <code>--since</code> cannot read, an unknown id in <code>--merged</code>, or a directory
+            with no valid manifest. It prints the error only, with no <code>next:</code> line.
+          </dd>
+          <dt><code>exit 2</code></dt>
+          <dd>
+            It cannot follow the driver, for one of the reasons above. The <code>next:</code> line follows the reason, and its cursor never
+            passes a moment not yet reported.
+          </dd>
+        </dl>
+
+        <p>
+          Agents cannot run it: with <code>ROLLOUT_ROLE</code> set it exits 1, and the guard refuses any agent command that names the skill
+          directory or the rollout directory.
         </p>
 
         <h3 id="cmd-ui">ui <a class="anchor" href="#cmd-ui" aria-label="Link to this command">#</a></h3>
@@ -1128,6 +1225,25 @@ node $R release --all --dir D</code></pre>
                   Lists the <a href="how-it-works.html#needs-you">rollout items</a> as <code>- </code> lines, then every PR whose status is
                   <code>needs-you</code>, except a question the delegate takes, plus a PR on <code>waiting: outside-dependency</code>. With
                   <code>--stage</code>, the PRs that match both.
+                </td>
+              </tr>
+              <tr id="flag-since">
+                <td>--since CURSOR</td>
+                <td>none: what needs you now</td>
+                <td>wait</td>
+                <td>
+                  The cursor of the last <code>next:</code> line: a byte offset in <code>events.jsonl</code>, then the hashed keys of the
+                  items already known, as in <code>48213.0c41b2e5</code>. The wait reports only what appeared since. A cursor it cannot read
+                  exits 1.
+                </td>
+              </tr>
+              <tr id="flag-merged">
+                <td>--merged A,B</td>
+                <td>none</td>
+                <td>wait</td>
+                <td>
+                  PRs whose merge you wait for, comma separated. Each is an item once it is merged, by the driver or on GitHub. Every id is
+                  checked against the manifest.
                 </td>
               </tr>
             </tbody>

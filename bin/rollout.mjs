@@ -3,6 +3,7 @@
 //
 //   rollout.mjs run       [--dir D] [--only A1,A6] [--dry-run]
 //   rollout.mjs status    [--dir D] [--stage S] [--needs-you]
+//   rollout.mjs wait      [--dir D] [--merged A1,B2] [--since CURSOR]
 //   rollout.mjs card      <id> [--dir D]
 //   rollout.mjs approve   <id> [--dir D]
 //   rollout.mjs note      <id> "<answer>" [--dir D]
@@ -20,15 +21,17 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { loadManifest } from '../lib/manifest.mjs'
 import { approveRefusal } from '../lib/judge.mjs'
 import { lockHolder, postCommand, readLedger, writtenBriefs } from '../lib/ledger.mjs'
 import { migrated } from '../lib/migrations.ts'
 import { stopDriver } from '../lib/control.mjs'
 import { runDriver } from '../lib/driver.mjs'
-import { batteryWarning } from '../lib/machine.mjs'
+import { batteryWarning, sleptMs } from '../lib/machine.mjs'
 import { commandPreview, currentLedger, prDetail, readEvents, rolloutView, rowDriver, rowsMatching, runsOf } from '../lib/view.mjs'
-import { itemLine, standingItems } from '../lib/wakes.ts'
+import { itemLine, parseCursor, standingItems } from '../lib/wakes.ts'
+import { nextCommand, waitForItems } from '../lib/wait.ts'
 import { timeText } from '../lib/sentences.ts'
 import { STAGES } from '../lib/state.ts'
 import { verificationOf, verifiedOnMerge } from '../lib/transitions.ts'
@@ -54,7 +57,7 @@ import { probeTools } from '../lib/managers.ts'
 import { buildImage, runtimeLine, runtimeSummary, sweepServices } from '../lib/sandbox.mjs'
 import { removeMirror } from '../lib/worktree.mjs'
 import { startServer } from '../lib/server.mjs'
-import { rolloutRoot } from '../lib/rollouts.mjs'
+import { changeSignature, rolloutRoot } from '../lib/rollouts.mjs'
 import { execFile } from 'node:child_process'
 
 const CLI_OPTIONS = {
@@ -73,6 +76,8 @@ const CLI_OPTIONS = {
     all: { type: 'boolean', default: false },
     stage: { type: 'string' },
     'needs-you': { type: 'boolean', default: false },
+    since: { type: 'string' },
+    merged: { type: 'string' },
   },
 }
 
@@ -130,6 +135,44 @@ function scopedCommand(manifest, cmd) {
   const named = rest.length > 0 ? rest : [undefined]
 
   return { cmd, ids: [...new Set(named.map((id) => checkId(manifest, id)))] }
+}
+
+// The ids of --merged, each checked, in the order given.
+function mergedIds(manifest) {
+  if (values.merged === undefined) {
+    return []
+  }
+
+  return [...new Set(values.merged.split(',').map((id) => checkId(manifest, id.trim())))]
+}
+
+function sinceCursor() {
+  if (values.since === undefined) {
+    return null
+  }
+
+  try {
+    return parseCursor(values.since)
+  } catch (error) {
+    console.error(`rollout: ${error.message}`)
+    process.exit(1)
+  }
+}
+
+function printWait(manifest, merged, result) {
+  if (result.warning) {
+    console.error(result.warning)
+  }
+
+  for (const item of result.items) {
+    console.log(itemLine(item))
+  }
+
+  if (result.message) {
+    console.error(result.message)
+  }
+
+  console.log(`next: ${nextCommand(manifest.dir, merged, result.cursor)}`)
 }
 
 function age(iso) {
@@ -852,6 +895,18 @@ async function main() {
     case 'card':
       card(manifest, requireId(manifest))
       break
+
+    case 'wait': {
+      const merged = mergedIds(manifest)
+      const cursor = sinceCursor()
+      const reads = { signature: changeSignature, ledger: currentLedger, holder: lockHolder, sleptMs }
+      const result = await waitForItems({ manifest, merged, cursor, now: Date.now, sleep, reads })
+
+      printWait(manifest, merged, result)
+      // Never process.exit here: on macOS it can end the process before the lines reach a pipe.
+      process.exitCode = result.exit
+      break
+    }
 
     case 'approve': {
       const id = requireId(manifest)

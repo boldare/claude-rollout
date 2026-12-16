@@ -58,6 +58,7 @@ interface DelegatePolicy {
 export interface LoopManifest {
   rollout: string
   dir: string
+  home: string
   only: string[] | null
   dryRun: boolean
   all: LoopPr[]
@@ -742,6 +743,7 @@ export async function start(context: LoopContext): Promise<void> {
     dryRun: manifest.dryRun,
     merge: manifest.policy.merge,
     pid: context.pid,
+    skill: manifest.home,
     ...context.runtimeSummary(manifest),
   })
 }

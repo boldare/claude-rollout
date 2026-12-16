@@ -409,6 +409,7 @@ test('review bypasses: single &, second git in a segment, --no-verify push, conf
 
 test('review bypasses: the control plane and hook files are off limits', () => {
   assert.ok(blocked('node ~/.claude/skills/rollout/bin/rollout.mjs approve A6 --dir ~/_Code/.rollouts/x'))
+  assert.ok(blocked('node ~/.claude/skills/rollout/bin/rollout.mjs wait --dir ~/_Code/.rollouts/x'))
   assert.ok(blocked('sed -i "" s/exit\\(2\\)/exit\\(0\\)/ /Users/u/.claude/skills/rollout/hooks/guard-bash.mjs'))
   assert.ok(check('echo \'{"cmd":"approve","id":"A6"}\' > /Users/u/_Code/.rollouts/x/inbox/1.json', 'worker', BRANCH, LIVE_X) !== null)
   assert.ok(blocked('chmod -x /Users/u/.claude/skills/rollout/git-hooks/pre-push'))
@@ -443,6 +444,7 @@ test('dogfooding: agents working on the driver repo can use its own names', () =
   assert.ok(!ok('unset ROLLOUT_ROLE; node bin/rollout.mjs pause'))
   assert.ok(!ok('ROLLOUT_ROLE= node bin/rollout.mjs stop'))
   assert.ok(!ok('node /Users/u/.claude/skills/rollout/bin/rollout.mjs approve U1 --dir /Users/u/.rollouts/dogfood-ui'))
+  assert.ok(!ok('node /Users/u/.claude/skills/rollout/bin/rollout.mjs wait --since 0 --dir /Users/u/.rollouts/dogfood-ui'))
   assert.ok(!ok('node bin/rollout.mjs note U2 hi --dir ~/.rollouts/dogfood-ui'))
   assert.ok(!ok('git config --worktree core.hooksPath /dev/null'))
   assert.ok(!ok('git config --unset-all credential.helper'))

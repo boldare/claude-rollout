@@ -352,6 +352,7 @@ test('start: run states a stopped driver left are recovered, the label is ensure
   assert.equal(posts.length, 1)
   assert.equal(posts[0].body.name, 'rollout:demo')
   assert.deepEqual(kindsSince(manifest), ['recovered-interrupted', 'driver-start'])
+  assert.equal(eventsSince(manifest).at(-1).skill, manifest.home)
 })
 
 test('tick: maintainer feedback waits for a quiet window, then sends the PR to a fix run', async () => {
