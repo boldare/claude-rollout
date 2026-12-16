@@ -267,3 +267,11 @@ export function sentCandidates(review: DeepReadonly<Pick<Review, 'findings' | 'c
 export function oneLine(text: string): string {
   return text.replace(/\p{Cc}+/gu, ' ')
 }
+
+// A review workflow that also starts on events it does not act on, a label say, leaves a skipped run for each one.
+// Such a run says nothing about the review, and neither does a cancelled one.
+const SILENT_CONCLUSIONS: readonly (string | null)[] = ['skipped', 'cancelled']
+
+export function silentRun({ conclusion }: { conclusion: string | null }): boolean {
+  return SILENT_CONCLUSIONS.includes(conclusion)
+}

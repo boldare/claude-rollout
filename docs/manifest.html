@@ -1174,7 +1174,9 @@ prs:
         <p>
           A head can hold several runs of the review's check. A run that ended as <code>skipped</code> or <code>cancelled</code> says
           nothing about the review. So the newest run that ended any other way, or has not ended, speaks. When every run ended as
-          <code>skipped</code> or <code>cancelled</code>, the newest of them speaks, and the claim skips at once. That run decides:
+          <code>skipped</code> or <code>cancelled</code>, the newest of them speaks, and the claim treats the head as one with no run yet.
+          The driver writes the PR's labels at the end of a tick, so a workflow that starts on <code>rollout-stage:pre-verify</code> gets
+          the same 2 minutes to start as on a head with no run. That run decides:
         </p>
 
         <div class="scroll">
@@ -1188,7 +1190,9 @@ prs:
             </thead>
             <tbody>
               <tr>
-                <td>none, and the claim is less than 2 minutes old</td>
+                <td>
+                  none, or only ones that ended as <code>skipped</code> or <code>cancelled</code>, and the claim is less than 2 minutes old
+                </td>
                 <td>waits</td>
                 <td>none</td>
               </tr>
@@ -1196,6 +1200,11 @@ prs:
                 <td>none, and the claim is older</td>
                 <td>skips and goes on to the verifier</td>
                 <td><code>skip</code>: <code>no review run on the head</code></td>
+              </tr>
+              <tr>
+                <td>only ones that ended as <code>skipped</code> or <code>cancelled</code>, and the claim is older</td>
+                <td>skips and goes on to the verifier</td>
+                <td><code>skip</code>: <code>the review run ended as &lt;conclusion&gt;</code></td>
               </tr>
               <tr>
                 <td>
@@ -1211,7 +1220,7 @@ prs:
                 <td><code>skip</code>: <code>the review has run for more than &lt;ciStallMinutes&gt; minutes</code></td>
               </tr>
               <tr>
-                <td>finished with a conclusion other than <code>success</code></td>
+                <td>finished with any other conclusion than <code>success</code></td>
                 <td>skips and goes on to the verifier</td>
                 <td><code>skip</code>: <code>the review run ended as &lt;conclusion&gt;</code></td>
               </tr>
@@ -1249,10 +1258,11 @@ prs:
         <p>
           A review workflow that starts on <code>labeled</code> and reviews for one label only leaves a skipped run of its job for every
           other label. That includes the driver's own <code>rollout-stage:&lt;stage&gt;</code> and
-          <code>rollout-status:&lt;code&gt;</code> labels. Those runs never hide the run that reviewed. Until the review's label is added,
-          the head has no run that speaks, so a claim that reaches the review skips. A review asked for once the PR is verified is read at
-          <a href="how-it-works.html#gate">the merge gate</a>. It shows as <code>[review: N new]</code> and on the card, and no verifier
-          reads it.
+          <code>rollout-status:&lt;code&gt;</code> labels. Those runs never hide the run that reviewed. A workflow that starts on
+          <code>rollout-stage:pre-verify</code> starts within the 2 minutes the claim waits, and the claim then waits for its run like any
+          other. A review whose label comes later is too late for the claim, which has skipped it. A review asked for once the PR is
+          verified is read at <a href="how-it-works.html#gate">the merge gate</a>. It shows as <code>[review: N new]</code> and on the card,
+          and no verifier reads it.
         </p>
 
         <p>The driver checks <code>review.json</code> against this contract. The file:</p>
