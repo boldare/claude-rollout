@@ -2538,6 +2538,11 @@
             <strong>The driver's hold.</strong> The driver holds the whole rollout after an account limit. No new run starts and nothing
             merges until you release it with <code>rollout.mjs release --all</code>. A hold of yours gives no item, because you set it.
           </li>
+          <li>
+            <strong>A PR named by <code>--merged</code></strong> of <a href="commands.html#cmd-wait"><code>wait</code></a
+            >, once it is merged, whoever merged it: the driver or someone on GitHub. It is a rollout item, and a PR not named there gives
+            none for its merge.
+          </li>
         </ul>
 
         <div class="scroll">
@@ -2713,7 +2718,8 @@
           A test classifies every notice the driver sends as a moment or as one of these, so a new notice needs a decision.
           <a href="commands.html#cmd-status"><code>rollout status --needs-you</code></a> prints the standing items: the rollout items first,
           as lines that start with <code>- </code>, then the rows of the PR items. The board's needs-you filter still shows every
-          <code>needs-you</code> row.
+          <code>needs-you</code> row. <a href="commands.html#cmd-wait"><code>rollout wait</code></a> waits on this list: it blocks until an
+          item appears, prints it and exits.
         </p>
 
         <h2 id="notifications">Notifications <a class="anchor" href="#notifications" aria-label="Link to this section">#</a></h2>
