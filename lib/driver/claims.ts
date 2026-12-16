@@ -1,5 +1,5 @@
 import * as transitions from '../transitions.ts'
-import { candidates, heldRefutations, matchKey, selectCandidates } from '../review.ts'
+import { candidates, heldRefutations, matchKey, selectCandidates, silentRun } from '../review.ts'
 import type { ReviewRead } from '../review.ts'
 import { REVIEW_SEVERITIES } from '../state.ts'
 import type { DeepReadonly, IsoTime, PreVerifyStatus, Review, ReviewFinding, ReviewSeverity, VerifyCriterion } from '../state.ts'
@@ -18,7 +18,7 @@ type Unstamped<Union> = Union extends unknown ? Omit<Union, 'since'> : never
 
 const SLOT = { kind: 'waiting', code: 'slot' } as const
 
-// A head with no review run yet gets this long for the review's workflow to start.
+// A head with no review run yet, or only silent ones, gets this long for the review's workflow to start.
 const REVIEW_START_MINUTES = 2
 
 export interface ClaimPr extends RunPr {
@@ -520,6 +520,13 @@ async function reviewResult(
 
   if (!run) {
     return minutesSince(context, entry.claim?.at) < REVIEW_START_MINUTES ? null : skip('no review run on the head')
+  }
+
+  // The driver writes the PR's labels at the end of the tick, so a workflow that starts on
+  // rollout-stage:pre-verify has not started when a claim with green CI first gets here. A skipped run
+  // an earlier label left must not end the wait a head with no run gets.
+  if (silentRun(run)) {
+    return minutesSince(context, entry.claim?.at) < REVIEW_START_MINUTES ? null : unsuccessfulRun(run)
   }
 
   if (run.status !== 'completed') {

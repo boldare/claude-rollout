@@ -1394,12 +1394,74 @@ test('checkClaim: a review run still running behind a newer skipped one waits, w
   assert.deepEqual(artifactRequests(github), [])
 })
 
-test('checkClaim: review runs that all ended as skipped are a skip at once, even on a young claim', async () => {
-  const setup = reviewDriver([TESTED, reviewRun('completed', 'skipped'), reviewRun('completed', 'skipped', { id: 3 })])
+test('checkClaim: review runs that all ended as skipped or cancelled wait like no run on a claim younger than 2 minutes, then skip', async () => {
+  for (const conclusion of ['skipped', 'cancelled']) {
+    const { manifest, driver, github, pr, entry, agentCalls } = reviewDriver([
+      TESTED,
+      reviewRun('completed', conclusion),
+      reviewRun('completed', conclusion, { id: 3 }),
+    ])
+
+    entry.claim.at = minutesAgo(1)
+    await driver.advance(pr)
+    await driver.advance(pr)
+
+    assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'external-review'], conclusion)
+    assert.equal(entry.status.sha, SHA, conclusion)
+    assert.equal(entry.review, null, conclusion)
+    assert.deepEqual(agentCalls, [], conclusion)
+    assert.deepEqual(eventsSince(manifest), PASSES, conclusion)
+
+    const before = readEvents(manifest).length
+    const reason = `the review run ended as ${conclusion}`
+
+    entry.claim.at = minutesAgo(3)
+    await driver.advance(pr)
+
+    const later = eventsSince(manifest, before)
+
+    assert.deepEqual(
+      later.filter((event) => event.item === 'external-review'),
+      [gateCheckEvent('external-review', 'skip', reason)],
+    )
+
+    assert.equal(later.at(-1).kind, 'verify-start', conclusion)
+    assert.deepEqual(agentCalls, [{ id: 'A1', role: 'verify' }], conclusion)
+    assert.deepEqual([entry.review.run, entry.review.skipped], [3, reason])
+    assert.deepEqual(artifactRequests(github), [], conclusion)
+  }
+})
+
+test('checkClaim: a review run that starts behind a skipped one while the claim waits is read and goes to the verifier', async () => {
+  const skipped = reviewRun('completed', 'skipped')
+  const { manifest, driver, github, pr, entry, agentCalls } = reviewDriver([TESTED, skipped])
+
+  entry.claim.at = minutesAgo(1)
+  await driver.advance(pr)
+
+  assert.deepEqual(placeOf(entry), ['pre-verify', 'waiting', 'external-review'])
+  assert.deepEqual(agentCalls, [])
+
+  github.answer(reviewRoutes([TESTED, skipped, reviewRun('completed', 'success', { id: 3 })]))
+  await driver.advance(pr)
+
+  const events = eventsSince(manifest)
+
+  assert.deepEqual(events.slice(0, 4), [
+    ...PASSES,
+    gateCheckEvent('external-review', 'pass', '2 candidates (1 high, 1 medium), 1 below medium'),
+  ])
+
+  assert.equal(events[4].kind, 'verify-start')
+  assert.deepEqual([entry.review.run, entry.review.skipped, entry.review.findings.length], [3, null, 3])
+  assert.deepEqual(agentCalls, [{ id: 'A1', role: 'verify' }])
+})
+
+test('checkClaim: a failed review run is a skip at once, even on a young claim', async () => {
+  const setup = reviewDriver([TESTED, reviewRun('completed', 'failure')])
 
   setup.entry.claim.at = minutesAgo(1)
-  await assertSkips(setup, 'the review run ended as skipped', 3)
-  assert.deepEqual(artifactRequests(setup.github), [])
+  await assertSkips(setup, 'the review run ended as failure')
 })
 
 test('checkClaim: a newer failed review run speaks over an older success, and a skipped one after it does not', async () => {

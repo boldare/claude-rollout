@@ -231,10 +231,17 @@ const MUTATIONS = [
   },
   {
     id: 'review-skipped-run-speaks',
-    file: 'lib/checks.mjs',
-    find: "const SILENT_REVIEW = new Set(['skipped', 'cancelled'])",
-    replace: "const SILENT_REVIEW = new Set(['cancelled'])",
+    file: 'lib/review.ts',
+    find: "const SILENT_CONCLUSIONS: readonly (string | null)[] = ['skipped', 'cancelled']",
+    replace: "const SILENT_CONCLUSIONS: readonly (string | null)[] = ['cancelled']",
     tests: ['test/checks.test.mjs', 'test/driver-claims.test.mjs', 'test/driver-gate.test.mjs'],
+  },
+  {
+    id: 'review-silent-head-skips-at-once',
+    file: 'lib/driver/claims.ts',
+    find: 'return minutesSince(context, entry.claim?.at) < REVIEW_START_MINUTES ? null : unsuccessfulRun(run)',
+    replace: 'return unsuccessfulRun(run)',
+    tests: ['test/driver-claims.test.mjs'],
   },
   {
     id: 'confirmed-candidate-adds-no-finding',
