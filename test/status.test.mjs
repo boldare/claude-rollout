@@ -1,13 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createDriver } from '../lib/driver.mjs'
 import { postCommand } from '../lib/ledger.mjs'
+import { loadManifest } from '../lib/manifest.mjs'
 import { STAGE_STATUSES } from '../lib/state.ts'
-import { readEvents } from '../lib/view.mjs'
+import { currentLedger, readEvents } from '../lib/view.mjs'
+import { itemLine, standingItems } from '../lib/wakes.ts'
 import { worktreePath } from '../lib/worktree.mjs'
-import { at, samplePrs, waitFor } from './fixtures.mjs'
+import { at, makeRollout, samplePrs, sampleStatus, waitFor } from './fixtures.mjs'
 import {
   agentResult,
   apply,
@@ -31,6 +35,7 @@ import {
   verifiableDriver,
 } from './driver-helpers.mjs'
 
+const BIN = fileURLToPath(new URL('../bin/rollout.mjs', import.meta.url))
 const PR_11 = 'repos/example/widgets/pulls/11'
 const NOT_FOUND = { path: PR_11, status: 404, body: { message: 'Not Found' } }
 const CLOSED = prRoute({ state: 'closed' })
@@ -918,4 +923,94 @@ test('a hold shows on a waiting PR with its scope, leaves a running and a needs-
 
   assertStatus(waiting, 'implement', 'waiting', 'slot')
   others()
+})
+
+// The agent's variables would point the CLI at another rollout.
+function cliEnv() {
+  const env = { ...process.env, COLUMNS: '1000' }
+
+  delete env.ROLLOUT_DIR
+  delete env.ROLLOUT_ROOT
+  delete env.ROLLOUT_ROLE
+
+  return env
+}
+
+function manifestPr(id) {
+  return {
+    id,
+    branch: `feat/${id.toLowerCase()}`,
+    title: `feat: ${id}`,
+    brief: `briefs/${id}.md`,
+    effort: { implement: 'high', verify: 'high' },
+    changeset: 'none',
+  }
+}
+
+test('status --needs-you prints the rollout items after the HELD line, then the rows of the PR items, as standingItems gives them', () => {
+  const prs = {
+    B1: { stage: 'merge', status: sampleStatus('waiting', 'base-red'), pr: 21 },
+    X1: { stage: 'implement', status: sampleStatus('waiting', 'outside-dependency'), pr: 22 },
+    B2: { stage: 'merge', status: sampleStatus('waiting', 'base-red'), pr: 23 },
+    V1: { stage: 'merge', status: sampleStatus('needs-you', 'approve'), pr: 24 },
+    Q1: { stage: 'implement', status: sampleStatus('needs-you', 'decision'), pr: 25 },
+    R1: { stage: 'implement', status: sampleStatus('running', 'implement'), pr: 26 },
+    M1: { stage: 'merged', status: null, pr: 27, merged: { by: 'driver', at: at(50), sha: MERGE_SHA, from: 'merge', verified: true } },
+  }
+
+  const dir = makeRollout({
+    prs,
+    hold: { at: at(7), by: 'driver', reason: 'spend limit' },
+    policy: { delegate: { kinds: ['needs-decision'] } },
+    events: [],
+    logs: {},
+    manifest: { prs: Object.keys(prs).map(manifestPr) },
+  })
+
+  const result = spawnSync(process.execPath, [BIN, 'status', '--dir', dir, '--needs-you'], {
+    encoding: 'utf8',
+    cwd: dirname(BIN),
+    env: cliEnv(),
+  })
+
+  assert.equal(result.status, 0, result.stderr)
+
+  const manifest = loadManifest(dir)
+  const items = standingItems(currentLedger(manifest), manifest)
+  const rolloutLines = items.filter((item) => item.scope === 'rollout').map(itemLine)
+  const prItems = items.filter((item) => item.scope === 'pr')
+  const lines = result.stdout.split('\n')
+  const heldLine = lines.findIndex((line) => line.startsWith('HELD '))
+  const heading = lines.findIndex((line) => line.startsWith('id '))
+  const rows = lines.slice(heading + 1, lines.indexOf('', heading))
+
+  assert.ok(heldLine > 0, result.stdout)
+  assert.ok(heading > heldLine, result.stdout)
+  assert.equal(rolloutLines.length, 2)
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith('- ')),
+    rolloutLines,
+  )
+
+  assert.deepEqual(
+    lines.slice(heldLine + 1, heading).filter((line) => line.startsWith('- ')),
+    rolloutLines,
+  )
+
+  assert.deepEqual(
+    rows.map((row) => row.split(' ')[0]),
+    prItems.map((item) => item.id),
+  )
+
+  prItems.forEach((item, index) => {
+    assert.ok(rows[index].includes(item.sentence), `${rows[index]} holds ${item.sentence}`)
+  })
+
+  assert.ok(
+    rows.some((row) => row.startsWith('X1 ')),
+    result.stdout,
+  )
+
+  assert.ok(!result.stdout.includes('Q1'), result.stdout)
+  assert.ok(!result.stdout.includes('R1'), result.stdout)
 })
